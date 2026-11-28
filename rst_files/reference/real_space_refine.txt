@@ -33,19 +33,28 @@ Features
 - Graphical User Interface (GUI) is available
 - Fast gradient-driven minimization of combined map and restraints target::
 
-    T = Tmap + weight * Trestraints
+    T = weight * Tmap + Trestraints
+
+  Coordinates are refined as shifts from their current values, each shift
+  limited to 10 A (L-BFGS-B minimizer).
 
 - Local grid search based fit to fix rotamer outliers or poor map-to-model fit
+   - A side chain is moved to the conformation with larger map values at
+     its atoms, but not to one of a worse rotamer class (from favoured to
+     allowed), unless map values become at least 1.5 times larger: a small
+     gain in map values at the price of a worse rotamer is noise, not a
+     better fit
 - Morphing (map guided rigid body shifts of small continuous model fragments)
 - Simulated Annealing refinement
 - Rigid-body refinement
-   - Rigid groups need to be defined
+   - Whole model, then rigid groups if they are defined
 - Restraints:
    - Standard: bond, angle, planarity, chirality, dihedral, nonbonded repulsion.
    - Extra restraints: Ramachandran plot (two options:
      "oldfield" and "emsley"), C-beta deviations, rotamer, secondary structure,
      reference model, starting position
-- Fast and fully automated restraints/map weight optimization is always performed
+- Fully automated restraints/map weight optimization is always performed
+  unless the weight is given
 - Support for maps having non-zero origin
 - NCS (non-crystallographic symmetry) constraints only:
    - NCS groups are determined automatically or can be provided manually
@@ -56,8 +65,28 @@ Features
 - ADP (B-factors) refinement against the map
    - Enabled by default
    - Currently done using reciprocal space
-   - Performed at the last macro-cycle only
-   - Runtime can benefit from multiple CPU
+   - B-factors and occupancies are refined in the last macro-cycle only,
+     after coordinates: occupancies, then B-factors; this pair is done twice
+     if there are occupancies to refine (alternative conformations, atoms
+     with partial occupancy, user selections), because the two are
+     correlated; it is not repeated if occupancy refinement did not change
+     any occupancy (for example, a model that only has atoms with zero
+     occupancy)
+   - The map in a box around the model is compared with the model in
+     reciprocal space. The map farther than ``atom_radius`` from any atom is
+     not used (other molecules, noise); there the map calculated from the
+     model itself is put in, so that the density of the model's own atoms
+     that extends beyond this distance (most of it at low resolution) is not
+     lost on one side of the comparison only
+   - Calculated data use the scattering table given with
+     ``scattering_table`` (electron by default)
+   - Hydrogen atoms are not refined as atoms of their own (they are not
+     seen in the map): each gets 1.2 times the B-factor of the atom it is
+     bonded to
+- Statistics (fit to the map, rmsd of bonds and angles, clashscore,
+  Ramachandran plot, rotamers, C-beta deviations, CaBLAM, Rama-Z) are
+  reported for the start model and after every macro-cycle; with ``nproc``
+  more than one the parts of this validation are computed in parallel
 - Custom restraints for selected atoms
 - Non-standard ligand support (ligand CIF needs to be provided)
 - Input and Output model can be in PDB or mmCIF formats
@@ -111,6 +140,11 @@ Usage examples
        phenix.real_space_refine model.pdb map.mtz target_bonds_rmsd=0.01 \
        target_angles_rmsd=1.0
 
+     The refined model will have both rmsd within these values and at least
+     one of them close to its target (see 11 below). Looser targets give a
+     better fit to the map and usually worse validation statistics (clashes,
+     Ramachandran and rotamer outliers).
+
   4) Specify Fourier map coefficients to use::
 
        phenix.real_space_refine model.pdb map.mtz label='2FOFCWT,PH2FOFCWT'
@@ -135,12 +169,16 @@ Usage examples
 
        phenix.real_space_refine model.pdb map.mtz run=adp
 
-     To make use of multiple CPU for B factor refinement use ``nproc=``::
+     To make use of multiple CPUs use ``nproc=``::
 
        phenix.real_space_refine model.pdb map.ccp4 resolution=3.2 nproc=12
 
-     Note: multiple CPUs will only be used for B-factor refinement (which is
-     done by default).
+     Multiple CPUs are used for fitting side chains (chain by chain), for
+     the first guess of the weight between map and restraints, for
+     validation statistics, for
+     rigid-body refinement of several groups and for morphing. Coordinate
+     minimization, B-factor and occupancy refinement use one CPU. The result
+     does not depend on ``nproc``.
 
   8) Running rigid-body refinement. Rigid body refinement can be run alone or
      in combination with other refinement strategies. This will run rigid-body
@@ -159,6 +197,17 @@ Usage examples
      This will run rigid-body and individual coordinate refinement only::
 
        phenix.real_space_refine model.pdb map.mtz run=rigid_body+minimization_global
+
+     The whole model is refined as one rigid body first, then each group.
+     A group is refined on its own in the map, in two ways: locally (it goes
+     to the nearest optimum; expect convergence from about 2 A and 5 degrees)
+     and with a long-range search (maps truncated to low resolution first;
+     large groups can be brought in from 10-20 A). The long-range result is
+     used only if it fits the map clearly better (mean map value at atom
+     centers more than 10% higher), and no result is used that puts the group
+     on top of other atoms: in assemblies of identical molecules, such as
+     fibrils, a neighbouring position fits a molecule as well as its own. A
+     group that is already in place (possible gain below 1%) is not moved.
 
   9) In case NCS is present the program will attempt to determine NCS groups
      automatically and use to define NCS constraints.
@@ -227,8 +276,27 @@ Usage examples
 
   11) Weight between data and restraints is determined automatically to achieve
       specified rms deviations for covalent bonds and angles, which default to
-      ``target_bonds_rmsd=0.01`` and ``target_angles_rmsd=1.0``. Alternatively,
-      the value of the weight can be specified manually::
+      ``target_bonds_rmsd=0.005`` and ``target_angles_rmsd=0.7``. A first
+      guess of the weight is obtained from ten short fragments of the model,
+      each refined on its own with trial weights (cheap, independent of
+      model size, done in parallel with ``nproc``). The whole model is then
+      refined once per macro-cycle; the weight for each macro-cycle is
+      corrected from the rmsd reached in the previous ones (by a factor of
+      four at most), so that the larger of rmsd/target approaches 0.9 over
+      the macro-cycles. If rmsd are above the targets after the last
+      macro-cycle, that refinement is repeated with lower weights until they
+      are within; with ``macro_cycles=1`` trial refinements are done until
+      the larger of rmsd/target is between 0.8 and 1. The log lists all
+      refinements with their weights and rmsd. This procedure is the same
+      for models of any size. (In versions before this change the refined
+      model typically ended at about a third of the bonds target and two
+      thirds of the angles target; the defaults then were 0.01 and 1.0,
+      which corresponds to the present defaults. To reproduce results
+      obtained with a target given explicitly, use half of the old bonds
+      target and 0.7 of the old angles target.) If the start model has such
+      poor geometry that the targets cannot be reached with any weight the
+      log says so and the weight is kept.
+      Alternatively, the value of the weight can be specified manually::
 
         phenix.real_space_refine model.pdb map.ccp4 resolution=4.2 weight=123.
 
