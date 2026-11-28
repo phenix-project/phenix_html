@@ -137,8 +137,8 @@ Usage examples
   3) Request output model to have bond and angle rmsd from ideal not greater
      than certain values::
 
-       phenix.real_space_refine model.pdb map.mtz target_bonds_rmsd=0.01 \
-       target_angles_rmsd=1.0
+       phenix.real_space_refine model.pdb map.mtz target_bonds_rmsd=0.005 \
+       target_angles_rmsd=0.7
 
      The refined model will have both rmsd within these values and at least
      one of them close to its target (see 11 below). Looser targets give a
@@ -276,7 +276,7 @@ Usage examples
 
   11) Weight between data and restraints is determined automatically to achieve
       specified rms deviations for covalent bonds and angles, which default to
-      ``target_bonds_rmsd=0.005`` and ``target_angles_rmsd=0.7``. A first
+      ``target_bonds_rmsd=0.01`` and ``target_angles_rmsd=1.0``. A first
       guess of the weight is obtained from ten short fragments of the model,
       each refined on its own with trial weights (cheap, independent of
       model size, done in parallel with ``nproc``). The whole model is then
@@ -288,14 +288,12 @@ Usage examples
       are within; with ``macro_cycles=1`` trial refinements are done until
       the larger of rmsd/target is between 0.8 and 1. The log lists all
       refinements with their weights and rmsd. This procedure is the same
-      for models of any size. (In versions before this change the refined
-      model typically ended at about a third of the bonds target and two
-      thirds of the angles target; the defaults then were 0.01 and 1.0,
-      which corresponds to the present defaults. To reproduce results
-      obtained with a target given explicitly, use half of the old bonds
-      target and 0.7 of the old angles target.) If the start model has such
-      poor geometry that the targets cannot be reached with any weight the
-      log says so and the weight is kept.
+      for models of any size. If the targets cannot be reached with any
+      weight (start model with very poor geometry, or targets below what
+      the restraints alone give, which happens with tight targets for
+      nucleic acids and ligands) the log says so, and the weight is not
+      lowered further: the largest weight is used that keeps the rmsd
+      within 30 % of the lowest values possible.
       Alternatively, the value of the weight can be specified manually::
 
         phenix.real_space_refine model.pdb map.ccp4 resolution=4.2 weight=123.
