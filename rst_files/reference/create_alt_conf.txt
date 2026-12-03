@@ -27,8 +27,132 @@ it is a model that has some plausible alternative conformations.  It is
 recommended that you use the conformers in the output model as suggestions
 for your model.
 
-How create_alt_conf works:
---------------------------
+Two modes:
+----------
+
+create_alt_conf has two modes (keyword mode):
+
+- original (default): rotamers from a library are grouped into conformers by
+  refining and scoring many models. This is the mode for cryo-EM maps and
+  for X-ray data of lower resolution. It takes a long time and builds
+  side-chain conformers only.
+
+- fast: for a single model and X-ray data of high resolution (about 1.2 A or
+  better). New conformers of the protein are built into the difference
+  density of your model, the model is expanded to complete conformers and
+  refined with a fast protocol for high resolution. Building takes seconds
+  to a few minutes. The whole run takes about 0.5 to 2 hours on one
+  processor for a protein of up to 150 residues and 4 to 7 hours for 300 to
+  600 residues. It builds side-chain and main-chain conformers. nproc is
+  used for the search.
+
+How mode=fast works:
+--------------------
+
+A good model is what makes alternative conformations show up in the mFo-DFc
+difference map. A model that has waters, hydrogens and anisotropic ADP is
+used as it is: do not strip it. If the model has no H atoms, no water or no
+anisotropic ADP, H atoms are added, water is placed and the model is refined
+before the search (keyword fast.prepare). No refinement is used to
+find conformers:
+
+- Shifted main-chain stretches: for every residue all shifts within 1.6 A are
+  scored by the difference density at its main-chain atoms, and the set of
+  shifts that changes smoothly along the chain and is best supported by the
+  density is found (dynamic programming).
+
+- For every residue main-chain variants are made (the residue as it is,
+  backrub rotations, peptide flips) and for each of them the side chain is
+  grown again torsion angle by torsion angle: all angles are scanned and
+  those where the atoms placed by this torsion are in difference density, or
+  coincide with atoms that are there already, are kept. For proline the
+  other pucker of the ring is tried. Side chains are grown in a difference
+  map of 1 A resolution: atoms placed with ideal geometry from the present
+  main chain miss the sharp peaks of a map of very high resolution. A
+  candidate is then fitted to the map of the full resolution of the data
+  (torsion angles, a pivot of the side chain about CA and a shift of the
+  whole copy of the residue of up to 0.3 A) and is accepted if all its
+  displaced atoms are in difference density there.
+
+- If new conformers of two residues claim the same density the better one is
+  kept.
+
+- The model is expanded to complete conformers (every atom of the
+  macromolecule in every conformer, as phenix.split_into_conformers does) and
+  the conformers are labelled so that each of them has good geometry and no
+  clashes. Ligands and waters are not split.
+
+- Copies of an atom that coincide are moved apart along the longest axis of
+  its anisotropic ADP, so that refinement can fit each conformer to the data.
+
+- A new conformer that would clash with atoms that every conformer has to
+  contain (protein atoms of partial occupancy with one position) is not
+  built.
+
+- The model is refined (keyword fast.refine): individual
+  coordinates, anisotropic ADP and occupancies, individual H atoms, one
+  occupancy per protein conformer (fast.constrain_occupancies), and
+  water picking (fast.ordered_solvent). Water is updated after the
+  protein conformers are built, so that it gets the labels of the conformers
+  it belongs to. A water that clashes with a conformer it has the label of
+  gets the label of another conformer, or is removed if no label fits. Your own parameters for phenix.refine can be given with
+  refine_args and override these settings.
+
+The refinement is set up for speed:
+
+- The weights of the restraints are not optimized, which is by far the
+  slowest part of a refinement at this resolution. Fixed weights are used
+  (fast.wxc_scale, fast.wxu_scale). Use
+  fast.optimize_weights=True to get the searches back.
+
+- One pass of refinement is six steps of one macro-cycle each
+  (fast.stepwise_resolution, fast.macro_cycles_final).
+  The first four use data of lower resolution, from 0.5 A above the
+  resolution of the data down to it, and the last two use all data.
+
+- The pass is done twice (fast.final_passes=2), the second time
+  starting from the result of the first. The second pass is kept if it does
+  not raise R-free. With final_passes=1 the run is about a third shorter and
+  R-free is higher by about 0.003 on average.
+
+- The last refinement (fast.final_tight_macro_cycles=3 macro-cycles, no
+  water update) uses a lower weight of the data (fast.final_wxc_scale=0.5)
+  to tighten the geometry. It costs about 0.001 in R-free and gives lower
+  deviations from ideal geometry and fewer clashes. Set either of the two
+  keywords to 0 to skip it.
+
+How many conformers are built:
+
+- A residue gets as many conformers as the density supports. A third or
+  further conformer of a residue has to differ from the others in at least
+  two side-chain atoms (fast.min_distinct_atoms): one mobile atom
+  at the end of a long side chain is described by its ADP and is not split.
+
+- The model has as many complete conformers as the residue with most
+  conformers. The number is not chosen by R-free, because a weak conformer
+  of one residue does not show in R-free. To limit it use
+  fast.max_conformers.
+
+- A conformer of the protein whose occupancy is below 0.1 after refinement
+  (fast.min_conformer_occupancy) is removed and the model is
+  refined again. The removal is kept if R-free does not get higher.
+
+With fast.rounds=2 the search is repeated after a refinement of the
+first result. This finds a few more conformers at the cost of one more
+refinement.
+
+The output model, create_alt_conf_overall_best.pdb, has complete conformers
+and is refined.
+
+In tests on 27 PDB entries with data of 0.43 to 1.09 A, starting from the
+deposited models with their alternative conformations removed, R-free of the
+result was on average 0.003 lower than that of the deposited models refined
+with a thorough protocol, the clashscore was 1 (13 for the deposited models),
+and the program built alternative conformations at 97 % of the residues that
+have them in the deposited models.
+
+How mode=original works:
+------------------------
 
 Generating alternative conformations:
 -------------------------------------
@@ -179,12 +303,37 @@ as starting points, rearranging them as needed but not creating any new ones,
 you can specify use_existing_altlocs=True (or say nothing, this is the 
 default).  If you want to throw them away, say use_existing_altlocs=False.
 
+Fast mode for data of high resolution:
+--------------------------------------
+
+If the data extend to about 1.2 A or better:
+
+::
+
+  phenix.create_alt_conf model.pdb data.mtz mode=fast
+
+The run takes from half an hour to a few hours on one processor and writes
+create_alt_conf_overall_best.pdb. To get the unrefined model in a minute or
+two and refine it yourself:
+
+::
+
+  phenix.create_alt_conf model.pdb data.mtz mode=fast fast.refine=False
+
 Possible Problems
 -----------------
 
-The procedure takes a long time. You would not normally
-want to run this on a machine with just a few processors.  Running with
+The original mode takes a long time. You would not normally
+want to run it on a machine with just a few processors.  Running with
 quick=True is much faster, but not as comprehensive.
+
+The fast mode works best with a well refined model. A model
+without waters, hydrogens or anisotropic ADP is refined first, which takes
+time. It does not build conformers of ligands, water gets alternative
+positions only in the water update of the refinement, two residue types at
+one position (microheterogeneity) are not detected, and main-chain
+conformations that differ by more than about 1.6 A over several residues (a
+loop built in two ways) are not found.
 
 This procedure creates N full conformers (altlocs A, B, C etc), with all
 atoms in the macromolecule present in all the conformers.  If you want to
@@ -195,10 +344,10 @@ to remove multiple conformations from the rest of the structure.
 This method is only suitable if you have very high-resolution data. Normally
 1.5 A is about the lowest resolution data you would want to use.
 
-The procedure only creates alternative side-chain conformers, not main-chain.
-If you main chain has substantial alternative conformations (not just
-slight adjustments to match the side chain conformers), you will need to use
-another approach.
+The original mode only creates alternative side-chain conformers,
+not main-chain. If you main chain has substantial alternative conformations
+(not just slight adjustments to match the side chain conformers), you will
+need to use mode=fast or another approach.
 
 Literature
 ----------
