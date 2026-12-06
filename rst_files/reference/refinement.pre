@@ -553,7 +553,7 @@ Settings (scope ``qrefine``):
 Requirements and behavior:
 
  - The model must be prepared as for standalone qr.refine, with
-   ``mmtbx.reduce2 qmready=true`` (its default ``capping=Auto`` caps truncated
+   ``phenix.qmready`` (its default ``capping=Auto`` caps truncated
    residues). With ``qrefine.restraints=qm`` the program refuses to
    start if the model is not complete (truncated residues without caps,
    missing hydrogens, waters without hydrogens, unsupported elements);
