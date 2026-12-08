@@ -1,0 +1,397 @@
+=========================================================
+mmtbx.reduce2: add and optimize hydrogen atoms in a model
+=========================================================
+
+**Purpose**
+
+Reduce2 adds hydrogen atoms (H) to an atomic model and optimizes their
+positions. It turns rotatable groups to their best orientation, chooses the
+protonation of His rings and, on request, flips Asn and Gln amides and His
+rings. The result is a model with H and a description file that says what was
+done.
+
+Reduce2 is the cctbx rewrite of reduce (`Word, et al. (1999). J. Mol.
+Biol. 285, 1735-1747
+<https://www.sciencedirect.com/science/article/pii/S0022283698924019>`_; see
+`phenix.reduce <hydrogens.html>`__). Compared with reduce, it
+
+- reads and writes mmCIF files as well as PDB files;
+- places the H of a ligand from its restraints: the monomer library, a
+  restraints file (CIF) given by the user, or, for a ligand that has neither,
+  its entry in the Chemical Component Dictionary (CCD);
+- takes covalent links and metal sites into account when it decides which H
+  an atom has;
+- takes the contacts with symmetry mates in a crystal into account;
+- lets the user set the protonation state of chosen His, Asp, Glu, Cys and
+  Tyr residues;
+- can add H to water;
+- writes H, D, or H/D models for neutron refinement.
+
+To prepare a model for refinement with quantum-mechanical restraints, use
+`phenix.qmready <qmready.html>`__, which runs mmtbx.reduce2 and completes the
+model.
+
+**How to run**
+
+Reduce2 is run from the command line::
+
+  % mmtbx.reduce2 model.pdb [restraints.cif] [parameters]
+
+Input:
+
+- a model file in PDB or mmCIF format;
+- a ligand restraints file (CIF), if the model has ligands without a dictionary
+  entry;
+- optionally a parameter file (.eff).
+
+To list all parameters with their default values::
+
+  % mmtbx.reduce2 --show-defaults
+
+**Output files**
+
+Reduce2 writes two files into the current directory.
+
+- **The model with H.** By default it has the base name and the format of the
+  input file, with ``H`` added to the name: ``1xso.pdb`` gives ``1xsoH.pdb``,
+  and ``1xso.cif`` gives ``1xsoH.cif``. With ``add_flip_movers=True`` the
+  name gets ``FH`` (``1xsoFH.pdb``), and with a ``neutron_option`` other than
+  none the option follows (``1xsoH_all_d.pdb``). ``output.filename`` sets the
+  name, and its suffix (.pdb or .cif) sets the format. A model that cannot be
+  written in PDB format is written as mmCIF with the same base name.
+
+- **The description file** (.txt), by default with the name of the model file
+  (``1xsoH.txt``); ``output.description_file_name`` sets the name. Read it:
+  it holds the warnings of the run. It lists the residues and atoms where H
+  could not be placed, with the reason, the flips that would score better
+  but were not made (Suggested flips), and a REPORT section with the final
+  orientation and the initial and final score of every group that was
+  optimized.
+
+If an output file already exists, the program stops with an error message.
+``overwrite=True`` replaces the files.
+
+**What the program does**
+
+With the default settings:
+
+1. The H and D of the input model are removed.
+
+2. H are placed on every residue that has restraints, at the bond lengths and
+   angles of those restraints. Which H an atom gets follows the dictionary of
+   the residue, its links to other residues, and metal sites (see below).
+
+3. The H that can move are optimized: rotatable groups (a single H as in OH
+   and SH, NH3+, and methyl groups) are turned, and each His gets HD1, HE2
+   or both. The contacts (hydrogen bonds and clashes) are scored as in
+   probe2. Groups that interact are optimized together. In a crystal,
+   symmetry mates within 3.6 A of the model take part as a fixed
+   environment.
+
+4. The model and the description file are written.
+
+These parameters change the steps:
+
+- ``keep_existing_H=True`` keeps the H and D of the input model in step 1;
+  only the missing H are added.
+- ``add_flip_movers=True`` also flips Asn and Gln amides and His rings in
+  step 3 (see below).
+- ``include_symmetric_copies=False`` leaves the symmetry mates out of step 3.
+- ``add_h_to_water=True`` adds H to the waters after step 3, each pointing at
+  its hydrogen-bond acceptors.
+- ``approach`` replaces the steps as a whole (see the list below).
+
+``approach`` chooses what is done:
+
+``add`` (default)
+  Add the H and optimize them.
+
+``optimize``
+  Keep the H of the input model and optimize their orientations. A His gets
+  a protonation choice only if it has both HD1 and HE2 in the input; a His
+  with one ring H keeps it.
+
+``place``
+  Add the H without optimizing them.
+
+``remove``
+  Remove all H and D atoms. DOD waters are renamed to HOH.
+
+**Asn, Gln and His: flips and protonation**
+
+By default (``add_flip_movers=False``) no non-H atom moves. Each His gets HD1,
+HE2 or both in the orientation of the input model, and Asn and Gln amides keep
+theirs. A His bound to a metal through a ring N gets no H on that N. The flips
+that would score better are listed in the description file (Suggested flips),
+and the log gives their number, but they are not made.
+
+With ``add_flip_movers=True`` the flips are made where the flipped orientation
+scores better. A flip exchanges the positions of atoms: Asn OD1 and ND2, Gln
+OE1 and NE2, and in a His ring ND1 with CD2 and CE1 with NE2. The exchanged
+atoms have other bond lengths and angles to their neighbors than the atoms
+they replace, so after the exchange the geometry is slightly off. The side
+chain is therefore shifted a little as a whole, until its bond lengths and
+angles are right again. A flip thus moves non-H atoms, by a small amount.
+``skip_bond_fix_up=True`` leaves the shift out. B factors stay with the atom
+names.
+``set_flip_states`` fixes the state of chosen residues.
+
+A His with alternate conformations can end with a different charge in each
+conformer. ``reconcile_his_charges=True`` gives its conformers one charge where
+the scores allow it, and with ``his_conformers=state`` one ring-H state. This
+is off by default and experimental.
+
+**Setting protonation states**
+
+Reduce2 cannot tell every protonation state from the contacts in the model.
+By default Asp and Glu get no H on the carboxylate, Cys and Tyr have their H
+(except a Cys in a disulfide bond or at a metal), and each His gets the ring H
+that score best.
+Often more is known, from the reaction mechanism, from a neutron structure or
+from a pKa calculation: an Asp or Glu in an active site that is protonated, the
+tautomer of a catalytic His, a Cys or Tyr that is deprotonated. The
+``protonation`` scope sets the state of such residues, and the H around them
+are then optimized with that state.
+
+A state applies to the whole residue, in all its alternate conformations:
+
+- ``his_hd1``, ``his_he2``, ``his_both``: His with HD1 only, HE2 only, or both;
+- ``protonated``: Asp with HD2 on OD2, Glu with HE2 on OE2;
+- ``deprotonated``: Cys without HG, Tyr without HH.
+
+Give the entries in a parameter file, one scope per residue selection::
+
+  protonation {
+    selection = "chain A and resseq 56"
+    state = his_he2
+  }
+  protonation {
+    selection = "chain A and (resseq 99 or resseq 143)"
+    state = protonated
+  }
+
+and run::
+
+  % mmtbx.reduce2 model.pdb states.eff
+
+On the command line each word of a repeated scope starts a new entry, so
+``protonation.selection=... protonation.state=...`` does not work. A state
+that is set wins over the automatic rules, and the conflicts are listed in the
+log and in the description file. A His with a state is not flipped.
+
+The states are used when H are built, so ``protonation`` needs
+``approach=add`` or ``place``; with another approach the run stops with an
+error message. To keep the H of the input and still set a state, use
+``approach=add keep_existing_H=True``: missing H are added, and the run stops
+if an H of the input contradicts the state.
+
+**Ligands and residues without restraints**
+
+H are placed from restraints. For a residue that is not in the monomer
+library, give a restraints file (CIF) on the command line. Without one,
+mmtbx.reduce2 takes the residue from the CCD if it has an entry that can be
+used.
+
+If a residue has no restraints at all, the program stops with an error message
+that names it, for every ``approach`` except ``remove``. With
+``ignore_missing_restraints=True`` the run goes on, and the residue is listed
+in the log:
+
+- with ``approach=add`` or ``place`` it gets no H (with
+  ``keep_existing_H=True`` its H from the input are kept unchanged);
+- with ``approach=optimize`` it is left exactly as in the input.
+
+A residue named UNL (unknown ligand) never has restraints.
+
+**Metal sites**
+
+An atom bound to a metal can have fewer H than its dictionary says.
+Reduce2 applies these rules, and lists what it did:
+
+- a thiol bound to a metal is taken as a thiolate and gets no H (a selenol
+  likewise);
+- an acid bound to a metal (carboxylic and carbonic acids, and the oxoacids
+  of P and S) is taken as deprotonated;
+- a backbone amide N or a thymine or uracil N3 bound to a metal is taken as
+  deprotonated; other N-H next to such a metal keep their H and are listed;
+- a primary amine bound to a metal (Lys NZ, an N-terminal NH3, a ligand
+  amine) is placed as NH2, with the metal as the third substituent
+  (``metal_bound_amines_as_nh2=True``, the default). This is not done for
+  alkali metals, Be, Ca, Sr, Ba and Ra.
+
+Where a site is not clear, the H is kept and reported. H of the input that
+are kept (``keep_existing_H=True``) are not removed by these rules; they are
+noted. Metals in symmetry mates count as well. The ``protonation`` scope
+overrides the rules for a residue.
+
+**Alternate conformations**
+
+All alternate conformations are optimized, one pass per altloc label, in
+reverse order, so that the first one (usually A) is done last. Atoms without
+an altloc label end in the orientation that is best for the last pass.
+``alt_id=A`` optimizes only that conformer, in a single pass.
+
+**Chain ends**
+
+``n_terminal_charge`` says which N termini get three H (NH3+):
+``residue_one`` (default: residue number 1), ``first_in_chain``,
+``all_chain_starts`` (also after chain breaks) or ``no_charge``.
+
+For nucleic acids, ``na_terminal_h`` says where the terminal hydroxyl H go
+(HO5' on an O5' without phosphate, HO3' on an unlinked O3'): ``chain_ends``
+(default: the first and last nucleotide of a chain) or ``all_unlinked_ends``
+(also at chain breaks). The log and the description file list these H and
+the free ends that got none.
+
+**Water**
+
+``add_h_to_water=True`` adds H to the waters after the other H are final.
+``water_hydrogens.existing_h`` says what happens to water H of the input:
+``reorient`` (default) places them again, ``complete`` adds the missing H of
+a water with one H, ``keep`` leaves them. ``complete`` and ``keep`` need the
+H of the input kept (``approach=optimize`` or ``keep_existing_H=True``).
+
+**Models for neutron refinement**
+
+``neutron_option`` writes H, D, or H/D pairs and switches to neutron X-H
+distances. Exchangeable H are those on an atom other than carbon. A site
+with an H/D pair is written as two alternates, H and D, each with half the
+occupancy of the parent atom.
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``neutron_option``
+     - H on carbon
+     - Exchangeable H
+     - Water
+   * - ``none`` (default)
+     - H
+     - H
+     - HOH
+   * - ``all_h``
+     - H
+     - H
+     - HOH
+   * - ``all_d``
+     - D
+     - D
+     - DOD
+   * - ``hd_and_h``
+     - H
+     - H/D pair
+     - DOD
+   * - ``hd_and_d``
+     - D
+     - H/D pair
+     - DOD
+   * - ``all_hd``
+     - H/D pair
+     - H/D pair
+     - DOD
+
+With ``none`` the distances follow ``use_neutron_distances`` (default False).
+The output name gets the option (``modelH_hd_and_d.pdb``).
+
+D atoms of the input are used only when the input H and D are kept
+(``approach=optimize`` or ``keep_existing_H=True``), and they need a
+``neutron_option`` other than none. Refined occupancies and B factors of an
+H/D pair are kept where the output has the same pair. After refinement the H
+and the D of a rotatable group (OH, SH, NH3+) can point in different
+directions; if they are more than 0.2 A apart, the input is refused. Use
+``approach=add keep_existing_H=False`` in that case.
+
+**Scoring parameters**
+
+``preference_magnitude`` scales the rotational preference of rotatable groups
+(``-penalty`` in reduce).
+
+Some groups of interacting H are too large for a full search. Such a group is
+then optimized one member at a time, with a warning in the log and in the
+description file (``max_clique_search``, ``clique_search_seconds``,
+``treat_cliques_as_singletons_after_seconds``). Normal models do not reach
+these limits.
+
+**Options of reduce and their equivalents**
+
+.. list-table::
+   :header-rows: 1
+
+   * - reduce
+     - mmtbx.reduce2
+   * - ``-trim``
+     - ``approach=remove``
+   * - ``-build``, ``-flip``
+     - ``approach=add add_flip_movers=True``
+   * - ``-nobuild#``
+     - ``approach=add add_flip_movers=True preference_magnitude=#``
+   * - ``-noflip``
+     - ``approach=add add_flip_movers=True preference_magnitude=9999``
+   * - ``-penalty200``
+     - ``preference_magnitude=200``
+   * - ``-allalt``
+     - the default
+   * - ``-onlya``
+     - ``alt_id=A``
+   * - ``-nuclear``
+     - ``use_neutron_distances=True``
+   * - ``-rad0.25``
+     - ``probe.probe_radius=0.25``
+   * - ``-quiet``
+     - no equivalent: nothing is written into the model file; the description
+       file has the report
+
+**Limitations**
+
+- A residue without restraints gets no H (see above).
+- With ``approach=optimize``, a His with only one ring H in the input keeps
+  it: there is no protonation choice and no flip for it.
+- ``reconcile_his_charges`` is experimental.
+
+**Examples**
+
+Add and optimize H with the default settings (writes modelH.pdb and
+modelH.txt)::
+
+  % mmtbx.reduce2 model.pdb
+
+A model with a ligand that has a restraints file::
+
+  % mmtbx.reduce2 model.cif ligand.cif
+
+Make the Asn, Gln and His flips::
+
+  % mmtbx.reduce2 model.pdb add_flip_movers=True
+
+Remove all H::
+
+  % mmtbx.reduce2 model.pdb approach=remove
+
+Keep the H of the input and optimize them::
+
+  % mmtbx.reduce2 model_with_h.pdb approach=optimize
+
+Add H to water as well::
+
+  % mmtbx.reduce2 model.pdb add_h_to_water=True
+
+A model for neutron refinement with H/D pairs at exchangeable sites and D
+elsewhere::
+
+  % mmtbx.reduce2 model.pdb neutron_option=hd_and_d
+
+Go on when a ligand has no restraints (it gets no H)::
+
+  % mmtbx.reduce2 model.pdb ignore_missing_restraints=True
+
+**See also**
+
+- `phenix.reduce <hydrogens.html>`__, the legacy version of the program.
+- `phenix.qmready <qmready.html>`__, which prepares a model for refinement
+  with quantum-mechanical restraints.
+- `phenix.validate_ligands <validate_ligands.html>`__, which places H with
+  mmtbx.reduce2.
+
+**List of all available keywords**
+
+{{phil:mmtbx.programs.reduce2}}
