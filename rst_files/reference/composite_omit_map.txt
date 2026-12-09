@@ -56,6 +56,15 @@ also change the choice of whether to fill in missing observations with F(calc)
 (off by default), or whether to exclude reflections flagged for calculating
 R-free (on by default).  NCS averaging is also available as an option.
 
+With the default method (``omit_type=simple``) the program calculates one
+noise-filtered composite residual OMIT map; ``map_type`` and ``map_types``
+select only the MTZ column labels, and several requested names give identical
+coefficient pairs rather than distinct map types.  The default labels,
+2FOFCWT/PH2FOFCWT, are kept for compatibility with existing software and
+Coot auto-opening; they do not identify an ordinary 2mFo-DFc calculation.
+The other omit methods (refine, anneal, None) calculate the requested map
+types.
+
 If simulated annealing is to be run, you may specify the dynamics type
 (``annealing_type`` keyword, either "cartesian" or "torsion") and the
 starting temperature (``annealing_temperature``, which defaults to 5000K
@@ -79,7 +88,8 @@ are unsure how many processes to use, specify ``nproc=Auto``.
 Output consists of a single MTZ file, named ``composite_omit_map.mtz`` by
 default; you may specify a preferred file name using the command line keyword
 ``output.file_name``.  This will contain amplitudes and phases for each
-map type.  For 2mFo-DFc maps, the MTZ column labels will be interpretable
+map type (with the default method, the same map under each label asked
+for).  For 2mFo-DFc maps, the MTZ column labels will be interpretable
 using the auto-open function in Coot; all other map types require you to
 load them manually.
 
