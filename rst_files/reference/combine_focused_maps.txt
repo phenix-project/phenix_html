@@ -66,6 +66,20 @@ Rules for half-maps, in every kind of run:
    half-maps and stops if their correlation is below min_cc_map_half_maps
    (default 0.3).
 
+-  Each half-map must be on the same grid as its map file: the same
+   gridding, the same starting grid point and the same cell (pixel size).
+   An ORIGIN field in the header of a file counts as Phenix uses it: only
+   if it is on a grid point of a map that starts at grid point 0,0,0.
+   The program compares the positions of the grid points of the two files
+   and stops if they differ by more than half_map_grid_match_tolerance
+   (default 0.1) times the smallest grid spacing of the map file. Use
+   phenix.show_map_info to compare the files. Set
+   half_map_grid_match_tolerance=None to skip the comparison of positions;
+   the other checks of the half-maps still apply.
+
+-  Without a model, all maps must be on one grid; their cells may differ
+   by map_cell_length_tolerance and map_cell_angle_tolerance.
+
 If you supply neither a model nor half-maps, the program stops with a
 message saying that one or the other is needed.
 
