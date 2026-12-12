@@ -51,10 +51,30 @@ How scale\_and\_merge works:
    two additional times to optimize anomalous differences.
 
 -  In the first merging the individual datasets are simply averaged with weights
-   based on the sigmas for each reflection. Then the individual datasets are
-   compared with the overall mean dataset and dataset variances (estimates
-   of systematic differences between datasets and the mean) are calculated
-   based on the rms differences from the mean and the individual sigmas. In
+   based on the sigmas for each reflection. Then dataset variances (estimates
+   of the errors of each dataset that are not in its sigmas) are calculated
+   in shells of resolution. By default
+   (dataset\_variance\_method=pairwise) the datasets are compared in pairs:
+   the mean square difference between two datasets, less their sigmas
+   squared, is an estimate of the sum of their two dataset variances, and
+   these sums are solved for one variance per dataset. This takes the
+   errors of the datasets to be independent of each other: an error that
+   datasets share does not show in their differences. With three or more
+   datasets that have the same reflections in common, a dataset
+   that differs from all the others can be identified: it gets a high
+   variance and the others a low one. The difference between two datasets
+   cannot show which one is in error: their variance is divided in
+   proportion to the typical sigma squared of the two datasets in the shell
+   (one over the mean of 1/sigma**2; pairwise\_variance\_split=sigmas,
+   the default; two datasets with the
+   same sigmas get the same variance), or equally
+   (pairwise\_variance\_split=equal). The pairwise
+   estimate is used for the datasets that are merged in the estimation of
+   variances, when there are two or more of them. With
+   dataset\_variance\_method=merged each dataset is instead compared
+   with the overall mean dataset from the first merging (which contains
+   that dataset if it is one of those merged), and with use\_best\_group\_as\_target=True each is
+   compared with the target dataset. In
    essence the dataset variance plus the individual variances are then to be
    used as estimates of the total variance for each reflection.  The second
    merging uses these total variances in weighting rather than the 
@@ -67,7 +87,7 @@ How scale\_and\_merge works:
    in the merging step.  For each unique reflection in the asymmetric unit of
    each dataset, the mean I+ and mean I- are used to calculate anomalous 
    differences.  The anomalous differences from each individual dataset are
-   then compared with the anomalous differences from the merged dataset to
+   then compared, in the same way as the intensities above, to
    estimate individual dataset anomalous difference variances.  Then
    the anomalous differences from each individual dataset
    are averaged, with weights based on the original sigmas and the
