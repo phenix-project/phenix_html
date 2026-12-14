@@ -66,6 +66,38 @@ even if extending existing flags, but this will renumber all flags not in
 the test set.  (It also assumes that the test set size is approximately 5% of
 the total number of reflections.)
 
+Degrading the resolution
+------------------------
+
+To test how a method copes with poorer data, the resolution of a data array can
+be degraded instead of simply truncated.  Set "Degrade resolution to"
+(**degrade_d_min**) in the "Edit arrays. . ." dialog.  The intensities are
+weakened by an increase in the B-factor, chosen so that the mean I/sigI is 0.5
+at the resolution given, random noise is added to match the new sigmas, and the
+data are cut there.  The increase in the B-factor is printed in the log.  This
+is a simple way of making test data, not a full simulation of a diffraction
+experiment:
+
+  - The variance of each reflection is divided into a background part, taken
+    from the weakest reflections at that resolution, a systematic part, set to
+    5% of the intensity, and a counting part, which is the rest.  The
+    background does not change when the intensities are weakened, but the other
+    two parts become smaller, so weak reflections lose more of their I/sigI
+    than strong ones.
+  - The data must have sigmas.  Amplitudes are squared first, which is
+    approximate, so use measured intensities if you have them.
+  - Intensities are written as intensities.  Amplitudes are written as
+    amplitudes again, by the French and Wilson treatment; choose Intensities in
+    "Output diffraction data as" to write the squared and degraded values.
+  - Each array is given its own B-factor and its own noise.  If both the mean
+    and the anomalous intensities from one experiment are degraded, they will
+    no longer agree with each other.  Arrays that are not selected, including
+    R-free flags, are left as they are.
+  - The resolution cannot be degraded in the same run as expanding the symmetry
+    or generating Bijvoet mates; run the editor twice instead.
+  - The same noise is added each time.  On the command line,
+    **degrade_random_seed** can be changed for a different set.
+
 Limitations
 -----------
 
