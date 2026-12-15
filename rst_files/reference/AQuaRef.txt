@@ -39,7 +39,7 @@ Requirements and Current Limitations
 Protein-only (plus water) models are supported at the moment. Static disorder 
 (i.e., alternative conformations) is supported, with every refinement mode and 
 every restraints source, once the model is completed with 
-'mmtbx.reduce2 qmready=true'. Exchangeable H/D sites are handled in case of 
+'phenix.qmready'. Exchangeable H/D sites are handled in case of 
 refinement against neutron diffraction data.
 
 If a model contains unsupported entity (e.g., a metal ion), it is still 
@@ -101,7 +101,7 @@ Inside phenix.refine
 
 The same quantum-mechanical restraints can be used for the coordinate step of
 the last macro-cycle of phenix.refine (the model must be prepared with
-``mmtbx.reduce2 qmready=true``). See the section "Coordinate refinement with
+``phenix.qmready``). See the section "Coordinate refinement with
 quantum-mechanical restraints (qr.refine)" of the phenix.refine reference.
 
 ::

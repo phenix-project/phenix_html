@@ -71,6 +71,24 @@ Possible Problems
 Specific limitations and problems:
 ----------------------------------
 
+-  When space-group symmetry is used, apply\_ncs first looks for a
+   space-group operation that brings the center of your molecule close
+   to the center of the NCS copy it matches, and moves your molecule by
+   it. A molecule supplied in another asymmetric unit than its NCS copy
+   needs such a move. If your molecule is only a part of a copy (a
+   ligand or a domain) that is already in its place, and its center is
+   closer to a symmetry mate of the center of that copy than to the
+   center itself, it can be moved as well, and the copies written may
+   then not be the ones you want. apply\_ncs cannot tell the two cases
+   apart from the center of your molecule; in a standard run it writes a
+   note to the log when it moves your molecule this way. If your
+   molecule was already in its place, run again without space-group
+   symmetry and say which copy it is:
+
+::
+
+    phenix.apply_ncs mol1.pdb my_ncs.ncs_spec use_space_group_symmetry=False match_copy=2
+
 Literature
 ----------
 

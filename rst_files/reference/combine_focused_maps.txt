@@ -15,6 +15,74 @@ identify which are the best parts of each map and the relationships
 among the models in the different maps to superpose the best parts
 of each map and create a composite map.
 
+If the maps already superimpose and you have half-maps for each of them,
+combine_focused_maps can also be run without a model, using the local
+agreement of the half-maps to weight the maps.
+
+The normal ways to run
+----------------------
+
+There are three normal ways to run combine_focused_maps. In all of them the
+first map file is the target map and the composite map is in its position.
+
+**With a model (the standard run).** Supply the map files and one model that
+fits all of them, or one model per map if the maps do not superimpose. The
+model is used to align the maps and to weight them, by map-model
+correlation. Half-maps are not needed. If you do supply them they are
+combined in the same way to give two composite half-maps, but they are not
+used for the weights. Leave weight_by (Weighting source) at Auto.
+
+**With a model and half-maps, weighting by the half-maps.** Supply the maps,
+the model or models, and two half-maps for every map, and set
+weight_by=half_map. The model is still used to align the maps and to define
+the regions (chains), but each region of each map is weighted by the
+correlation of its two half-maps and not by the model.
+
+**Without a model, with half-maps.** Supply the maps and two half-maps for
+every map, and no model. Leave weight_by at Auto. Every grid point of each
+map is weighted by the local agreement of its two half-maps. Nothing aligns
+the maps, so all the maps and half-maps must already superimpose on the same
+grid. Use this only for maps from the same reconstruction frame; for maps
+that were moved, boxed or refined separately, supply models.
+
+The choices for weight_by (Weighting source in the GUI) are:
+
+-  Auto (default): map_model if a model is supplied, half_map if no model
+   is supplied.
+
+-  map_model: weight by map-model correlation. Needs a model; without one
+   the program stops.
+
+-  half_map: weight by half-map correlation. Needs two half-maps for every
+   map.
+
+Rules for half-maps, in every kind of run:
+
+-  Supply one half_map_1_file and one half_map_2_file for every map_file,
+   in the same order as the map files.
+
+-  Each map file must be the map that its two half-maps add up to, in the
+   same position. The program compares each map with the average of its
+   half-maps and stops if their correlation is below min_cc_map_half_maps
+   (default 0.3).
+
+-  Each half-map must be on the same grid as its map file: the same
+   gridding, the same starting grid point and the same cell (pixel size).
+   An ORIGIN field in the header of a file counts as Phenix uses it: only
+   if it is on a grid point of a map that starts at grid point 0,0,0.
+   The program compares the positions of the grid points of the two files
+   and stops if they differ by more than half_map_grid_match_tolerance
+   (default 0.1) times the smallest grid spacing of the map file. Use
+   phenix.show_map_info to compare the files. Set
+   half_map_grid_match_tolerance=None to skip the comparison of positions;
+   the other checks of the half-maps still apply.
+
+-  Without a model, all maps must be on one grid; their cells may differ
+   by map_cell_length_tolerance and map_cell_angle_tolerance.
+
+If you supply neither a model nor half-maps, the program stops with a
+message saying that one or the other is needed.
+
 Usage
 -----
 
@@ -81,7 +149,8 @@ Finally all the weighted average maps are combined to form a composite map.
 Weighting by half-map correlation instead of map-model correlation
 ------------------------------------------------------------------
 
-By default (weight_by=map_model) the maps are weighted using the map-model
+When a model is supplied the maps are by default (weight_by=Auto, the same
+as weight_by=map_model in this case) weighted using the map-model
 correlation described above. Alternatively, if you supply half-maps for every
 map, you can set weight_by=half_map to weight each map in each region by the
 correlation between its two half-maps in that region, instead of by the
@@ -114,10 +183,98 @@ half-map correlations and CC* values cluster near 1 and have a smaller dynamic
 range than map-model correlations. The half_map_cc_min keyword sets a floor on
 the half-map correlation (and on r before CC*).
 
-When half-maps are supplied, a model-independent quality metric is also
-reported at the end of the run: the correlation between the two composite
-half-maps over the model region, together with its CC*. Unlike the map-model
-correlations of the composite half-maps, this metric does not require a model.
+When half-maps are supplied with a model, a model-independent quality metric
+is also reported at the end of the run: the correlation between the two
+composite half-maps over the model region, together with its CC*.
+
+Running without a model
+-----------------------
+
+If you have two half-maps for every map and all the maps already superimpose
+on the same grid (same unit cell, gridding and origin), you do not need a
+model. Leave out model_file and supply half_map_1_file and half_map_2_file for
+every map_file. With the default weight_by=Auto the program then uses
+weight_by=half_map. If you leave out both the model and the half-maps, the
+program stops with a message saying that one or the other is needed. If you
+set weight_by=map_model and leave out the model, the program stops, because
+map_model weighting needs a model.
+
+Without a model there are no chains or regions, so the weighting is done
+separately at every grid point:
+
+-  The agreement between the two half-maps of each map is measured in a small
+   window around each grid point (half_map_cc_local_radius, default 1.5 times
+   the resolution), using half-maps low-pass filtered to the working
+   resolution.
+
+-  By default (half_map_weighting=inverse_variance) each map is weighted at
+   each point by its local signal divided by its local noise variance, both
+   estimated from the two half-maps. This is the weighting that gives the
+   least noise in the combined map, and it has no adjustable parameter:
+   half_map_delta_cc_norm, half_map_cc_min and apply_cc_star are not used.
+
+-  Alternatively, half_map_weighting=exponential uses the same exponential
+   scheme as with a model, applied to the local half-map correlation (or CC*)
+   with half_map_delta_cc_norm.
+
+-  A map gets no weight where its half-maps are flat (for example, outside a
+   mask). A region that contains only noise is not flat. It is scored like
+   any other region and normally gets a low weight.
+
+-  The first map is the template. Where no map has usable half-map
+   information, the composite map is the first map.
+
+The same weights are applied to the half-maps to give two composite
+half-maps. Because the weights were derived from both half-maps, the composite
+half-maps are not fully independent, and no half-map correlation of the
+composite is reported in this mode.
+
+What is not done without a model: rigid-body refinement, alignment of maps
+that do not superimpose, region_selection, use_model_symmetry and
+symmetry_chains, the map-model correlation and cc_map.ccp4, and the output
+model. If your maps do not superimpose, supply models as described above.
+
+A limitation of weighting by half-map correlation (with or without a model):
+a map that is blurred in some region but has little noise there can have a
+high half-map correlation, so it may be given more weight in that region than
+a sharper map with more noise.
+
+Using half-maps in the GUI
+--------------------------
+
+The main window of the GUI has lines for map files, half-map 1 files,
+half-map 2 files and model files. Each kind of line has a + to add another.
+
+-  Enter one half-map 1 file and one half-map 2 file for every map file, in
+   the same order as the map files.
+
+-  Each map file must be the map that its two half-maps add up to. Do not
+   combine a map file with the half-maps of another map or of the same map
+   in another position. The program compares each map with the average of
+   its half-maps and stops if their correlation is below
+   min_cc_map_half_maps (default 0.3). A map that was sharpened, filtered or
+   masked differently from its half-maps normally passes. The check cannot
+   detect a small misplacement.
+
+-  To run without a model: leave the model file lines empty and leave
+   "Weighting source" at Auto (or set it to half_map). The log then contains
+   the line "No model supplied and half maps supplied: using
+   weight_by=half_map". All the map files and half-maps must already
+   superimpose on the same grid. With "Weighting source" set to map_model
+   and no model, the program stops.
+
+-  To weight by half-maps with models: enter the models as usual and set
+   "Weighting source" to half_map (in the main window or in the "Weighting
+   and refinement" window). If it is left at Auto or map_model, the half-maps are
+   only carried along to give composite half-maps and are not used for the
+   weights. Each model must match its own map file and half-maps.
+
+-  To check a run, look in the log for each "Map file read from" line, the
+   "Matching half-maps read from" line that follows it, and the correlation
+   of the map with the average of its half-maps.
+
+The tutorial data in phenix_examples/combine-focused-maps (README.txt,
+section IV) list the files to use for each kind of run.
 
 Normalization and scaling of input maps
 ---------------------------------------
@@ -170,6 +327,50 @@ model will be rigid-body refined against all three maps (keeping chains
 fixed as rigid bodies).  The best parts of each map will be selected and
 combined to create a composite map.
 
+Weighting by half-maps, with models:
+------------------------------------
+
+If you have half-maps for every map and want the weights to come from the
+half-maps and not from the model:
+
+::
+
+    phenix.combine_focused_maps \
+       model_file=model.pdb \
+       map_file=reference_map.map \
+       half_map_1_file=reference_half_1.map \
+       half_map_2_file=reference_half_2.map \
+       map_file=focused_map_1.map \
+       half_map_1_file=focused_half_1.map \
+       half_map_2_file=focused_half_2.map \
+       weight_by=half_map resolution=4
+
+If the maps do not superimpose, supply one model_file per map_file, in the
+same order.
+
+Running without a model, using half-maps:
+-----------------------------------------
+
+If your maps already superimpose on the same grid and you have half-maps for
+each of them, you can leave out the model:
+
+::
+
+    phenix.combine_focused_maps \
+       map_file=reference_map.map \
+       half_map_1_file=reference_half_1.map \
+       half_map_2_file=reference_half_2.map \
+       map_file=focused_map_1.map \
+       half_map_1_file=focused_half_1.map \
+       half_map_2_file=focused_half_2.map \
+       resolution=4
+
+Each half_map_1_file and half_map_2_file goes with the map_file in the same
+position in the list. The output is the composite map, two composite
+half-maps, and one contribution map per input map. The tutorial data in
+phenix_examples/combine-focused-maps include synthetic half-maps for trying
+this (see the README file there).
+
 
 Possible Problems
 -----------------
@@ -187,6 +388,10 @@ refinement process. Then in combine_focused_maps
 use rigid_body_refinement=False.
 
 You cannot use region_selection with use_model_symmetry.
+
+Running without a model requires half-maps for every map and maps that are
+on the same grid. Maps with different unit cells, gridding or origins are
+refused in this mode. Use models to combine such maps.
 
 Literature
 ----------
@@ -219,7 +424,9 @@ have discontinuities so they may not be appropriate for all uses of half maps.
 
 The half-maps can also be used to decide how to weight the maps, instead of
 using the map-model correlation, by setting weight_by=half_map (see "Weighting
-by half-map correlation" above).
+by half-map correlation" above). If the maps superimpose on the same grid,
+the half-maps also allow a run with no model at all (see "Running without a
+model" above).
 
 List of all available keywords
 ------------------------------
