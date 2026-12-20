@@ -157,6 +157,19 @@ on for some time after the limit.  It then ends with no result and
 docking goes on with the other methods.  Set mr_max_cpu_minutes=None for
 no limit.
 
+The density searches that come after emplace_local and MR (searches of the
+map over rotations and translations of the model) have no time limit by
+default.  You can limit each rotation search with
+search.rotation_search_max_minutes, in minutes of elapsed time.  No further
+rotation is started once the limit has passed; the rotation in progress is
+completed, and the first rotation is always searched.  The search then goes
+on with the rotations searched, and the log says how many of all the
+rotations were searched, so the result depends on the speed and load of
+the machine.  Each search has its own limit, and the limit does not bound
+the time of docking as a whole.  In predict_and_build and dock_and_rebuild,
+where docking is one step of building a model, the limit is 60 minutes by
+default; set search.rotation_search_max_minutes=None there for no limit.
+
 You can turn off the search with emplace_local with
 dock_with_emplace_local=False, and the MR search with dock_with_mr=False.
 
