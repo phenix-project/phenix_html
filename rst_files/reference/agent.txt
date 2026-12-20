@@ -317,6 +317,7 @@ Profile                    Backend        Notes
 ========================== ============== ===========================================
 ``claude_assistant``       claude_agent   default; may spawn subagents
 ``claude_assistant_oauth`` claude_agent   as above, but caps the SDK at 30 turns per message
+``anthropic_assistant``    anthropic      ``claude_assistant`` on the Anthropic API, with a full model id
 ``gpt_assistant``          openai         OpenAI model
 ``gemini_assistant``       google         Gemini model
 ``portkey_assistant``      portkey        Portkey gateway
