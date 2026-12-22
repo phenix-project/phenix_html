@@ -115,6 +115,15 @@ prints the ids the selected backend accepts and exits (the API backends ask
 the provider, so they need a key; ``claude_agent`` prints a curated list
 that includes the aliases ``opus``, ``sonnet``, and ``haiku``).
 
+``--effort`` sets how hard the model reasons on each turn: ``low``,
+``medium``, ``high``, ``xhigh``, or ``max``. More effort takes longer and
+costs more. The default is ``high``; to change your own default, pick a
+level in the window and use **View > Save effort as default**. The
+**Effort** box in the input row changes the level for the messages that
+follow. Not every model has every level: ``google`` runs ``xhigh`` and
+``max`` as ``high``, and a provider may refuse a level that the model does
+not have.
+
 **API keys.** Phenix reads a ``PHENIX_``-prefixed variable first and falls
 back to the provider's standard variable. It never writes the standard
 variable. A ``--api-key`` on the command line wins over both and lasts only
@@ -224,6 +233,13 @@ conversation.
 **Coot.** ``--coot`` adds Coot's MCP server and Coot skills to the session,
 launches Coot from the current conda environment, and starts its
 JSON-RPC listener on port 9090. A Coot already listening on 9090 is reused.
+The listener takes connections from this machine only, but asks for no
+password: any local user can send it commands, Python included, and a
+reused Coot may be someone else's. Each launch of the window, and each
+restart of Coot by the assistant, prints a notice saying whether it
+started the listener or is reusing one; a run with ``-p`` starts no Coot
+and prints none. Do not use ``--coot`` on a machine shared with people
+you do not trust.
 Pass a path to use a different Coot environment::
 
     phenix.agent --coot
@@ -246,14 +262,21 @@ fallback for anything else is ask.
 An approval card offers **Approve**, **Deny**, and **Stop** (deny and end
 the turn). When several calls arrive together, one card offers **Approve
 all**, **Deny all**, and **Stop**. Checking **Always allow this tool**
-approves the same tool for the rest of the session without further cards.
+approves the same tool for the rest of the conversation without further
+cards. The choice is not saved: it ends when you move to another
+conversation or quit, and it can end when the conversation is loaded again
+because another window has changed it. (On ``claude_agent``, looking at a
+read-only transcript and coming back does not normally end it.)
 
 The ``claude_agent`` backend is the only one that also exposes the Claude
 Agent SDK's general-purpose tools (``Bash``, ``Read``, ``Write``,
-``Edit``, and so on). These always ask, regardless of the policy, so a
-broad allow written for the Phenix tools cannot silently grant shell or
-file-system access. The other four backends have only the Phenix tools,
-the skill tools, and the built-in tools.
+``Edit``, and so on). A call of one of these that ``claude`` asks
+permission for shows a card, regardless of the policy, so a broad allow
+written for the Phenix tools cannot silently grant shell or file-system
+access. ``claude`` does not ask about every call: it runs a few that only
+read by its own decision, such as a plain ``ls`` or ``grep`` in ``Bash``,
+and those show no card. The other four backends have only the Phenix
+tools, the skill tools, and the built-in tools.
 
 **Auto-approve** (``--auto-approve`` on the command line, or the toggle in
 the input row) is a separate, blanket override: it skips the card for
@@ -278,7 +301,7 @@ Path                                                       Contents
 ``.phenix_agent/conversations/<id>/subagents/``            child conversation records
 ``.phenix_agent/conversations/<id>/job_history.json``      the Phenix jobs this conversation ran
 ``.phenix_agent/conversations/<id>/claude_session.jsonl``  the Claude Agent SDK session (``claude_agent``)
-``.phenix_agent/logs/``                                    ``--debug`` logs
+``.phenix_agent/logs/``                                    logs of recent launches, and ``--debug`` logs
 ``.phenix_agent/profiles/``                                project-level profiles
 ``.phenix_agent/skills/``                                  project-level skills
 ========================================================== ============================================
@@ -287,23 +310,105 @@ Job output is not stored here. Each job runs in its own subdirectory of
 the project directory, and ``.phenix_agent/`` is refused as a work
 directory.
 
-**Resuming.** Select a conversation in the list, or pass
-``--conversation <id>`` on the command line, to pick up where you left
-off. The API backends re-send the stored transcript. The ``claude_agent``
-backend also restores its own session file, so the model keeps its
-context; that file embeds absolute paths, so it resumes on the same
-machine only, and falls back to the text transcript otherwise. On resume
-the assistant is pointed at the conversation's job history so it builds
-on finished jobs instead of repeating them.
+**Resuming.** Double-click a conversation in the list, or select it and
+press Enter, or pass ``--conversation <id>`` on the command line, to pick
+up where you left off. The API backends re-send the stored transcript. The
+``claude_agent`` backend also restores its own session file, so the model
+keeps its context; that file embeds absolute paths, so it resumes on the
+same machine only, and falls back to the text transcript otherwise. The
+text has what was said and which tools were called, but not the results of
+the tools and no images. The assistant is also given the text if you went
+on with the conversation on another backend in the meantime. On resume the
+assistant is pointed at the conversation's job history so it builds on
+finished jobs instead of repeating them.
 
 **Several windows.** You can run phenix.agent more than once in the same
 project. A conversation that is open in another window is locked in the
-list; select it to see an **Unlock** button if that window is gone.
+list. Select it, and the **Delete** button turns into **Unlock**. Use that
+only if you know that the other session is gone, for example because
+another computer went down: a session that has ended on your own computer,
+also by a crash, leaves nothing locked. Only one window writes to a
+conversation: ``--conversation <id>`` for one that is open elsewhere
+starts a new conversation and says so. **Unlock** does not end the other
+session. If that one is still running, it takes the conversation back
+unless you have opened it by then: a window within about two seconds, a
+run with ``-p`` when it next saves.
+
+Do not unlock the conversation of a ``-p`` run that is at work, not even
+to look at it. While it is open in your window the other session cannot
+save it. If the other session is a window, it saves what it has when you
+have closed the conversation, provided that you sent and changed nothing.
+A run with ``-p`` does not try again: if its reply is finished while you
+look, the reply is missing from the conversation, the run ends with an
+error, and a handoff (see Non-interactive mode below) that was to follow
+is not started. The reply is still printed. If you send or change
+something, the run cannot save anything more.
+
+If another window takes over the conversation you have open, for example
+after an **Unlock**, nothing can be sent from your window until the other
+session has ended. What you typed stays in the input box. If the other
+session has not changed the conversation, you can then go on as before. If
+it has saved the conversation, a red label at the bottom right of your
+window says so, with the details in its tooltip, and the window stays as
+it is until you send something. That message is refused once: your window
+loads the conversation again, so that you can read what is new, and keeps
+the message in the input box. Send it again to go on. If the conversation
+cannot be loaded, the tooltip of the label says why, and your next message
+tries again. With the ``claude_agent`` backend, loading the conversation
+again can also end jobs that are running in your window.
+
+A reply that is being written in your window when the other session takes
+over goes on, but cannot be saved while that session has the conversation.
+From the end of the reply the red label says that what was last said in
+your window is not saved, and its tooltip says what your next message
+does. If the other session ends without having changed the conversation,
+your window saves the reply by itself within about two seconds, and the
+label goes. If it cannot save the reply, the label stays, its tooltip says
+why, and your next message tries again. If the other session, or another
+one since then, has saved the conversation, your reply cannot be saved any
+more. It goes from your window when you send something or go to another
+conversation, so copy it or use **Save chat** first.
+
+A session that died on another computer, because that computer went down
+for example, never gives the conversation back. To get it back yourself,
+copy what is not saved in your window, click **New**, select the
+conversation in the list, click **Unlock**, and double-click the
+conversation to open it.
 
 **Saving.** **Save chat** writes the conversation as a Markdown file, with
 the model's thinking summaries as quoted blocks. The **Delete** button in
 the conversation list removes a conversation and its records, including
 the reviews and child conversations under it.
+
+**If saving fails.** phenix.agent saves the conversation while a reply is
+being written and at its end. If the reply cannot be saved, for example
+because the disk is full, the status bar says so for a few seconds, with
+the reason. A red label at the bottom right stays up after that, and its
+tooltip says what happens next. The label goes when you send the next
+message, and comes back at the end of that reply if it could not be saved
+either. So a label that is gone while a reply is being written does not
+mean that the reply before it is saved. phenix.agent tries again with your
+next message, and when you go to another conversation or close the window.
+That works if the disk has room again by then and no other window has
+saved the conversation in the meantime. If it fails as you leave the
+conversation, the reply is gone: the status bar says so, or, if you close
+the window, a message in the terminal. So copy it or use **Save chat** to
+be sure of it.
+
+An image in a reply that cannot be saved is left out, with a line in its
+place that says why. An image that you attach and that cannot be saved is
+not sent: the status bar says so, and your text goes out without it.
+
+phenix.agent does not start in a project directory where it cannot write
+its log. If you lose the permission to write there while it is running, a
+conversation that you open or start after that is not saved, and the
+window does not say so. A new conversation is then missing from the list
+on the left. Restore the permission while the conversation is still open
+in your window, and what was said in the meantime is saved within a few
+seconds. For a conversation that was open already when you lost the
+permission, the window does say that saving failed. Once you can write
+there again, the reply is saved with your next message or when you leave
+the conversation, as above, and not by itself.
 
 Profiles
 --------
@@ -341,12 +446,34 @@ directory. The profile is ``--profile`` if given; otherwise the backend's
 canonical profile if ``--backend`` is given; otherwise ``claude_assistant``.
 ``--backend`` given together with ``--profile`` overrides that profile's
 backend field, in which case also pass ``--model`` so the model id fits the
-new provider. The model is ``--model``, then the profile's. Credentials
-and endpoints follow the tables above.
+new provider. The model is ``--model``, then the profile's. The effort level
+is ``--effort``, then the profile's, then the default you saved, then
+``high``. Credentials and endpoints follow the tables above.
 
 **Your own profile.** Put ``<name>.json`` in ``<project>/.phenix_agent/profiles/``
 and select it with ``--profile <name>``, or keep it anywhere and pass the
-path. A profile can inherit another with ``based_on``. For example, to
+path.
+
+A profile in the project directory is used without asking you by any
+session or child agent that loads it. Each launch prints a notice naming
+the files there that do one of five things: replace a built-in profile by
+having its name, name a command for an MCP server, name another
+``claude`` executable, set environment variables for ``claude``, or let
+tools run without asking. The notice reports nothing else: check the
+profiles of a project directory you did not set up yourself, notice or
+not. A file that names no MCP servers has those of the profile it is
+based on, with their rules for which tools run without asking.
+
+What the environment variables do is not checked: ``claude`` has
+variables for the API host, for plugin directories and for settings
+files, among others. An API key or address that a profile sets is used
+unless the session has one from the command line or from your own
+environment. Whatever a profile sets, phenix.agent turns off three
+features of ``claude``: the notes it keeps between sessions, the skills
+that come with it (such as ``/code-review``), and the moving of long tool
+calls to the background.
+
+A profile can inherit another with ``based_on``. For example, to
 raise the number of concurrent jobs and add a second MCP server::
 
     {
@@ -400,8 +527,15 @@ card::
 - Bare ``-p`` reads the prompt from standard input.
 - Standard output carries the model's thinking summaries as they arrive
   (``claude_agent``) and, last, the final answer. Everything else, including
-  tool narration and errors, goes to standard error. The exit code is 0
-  on a clean answer and non-zero otherwise.
+  tool narration and errors, goes to standard error.
+- The exit code is 0 when the run ended cleanly and non-zero otherwise,
+  and standard error says why. An answer is printed only if its turn ended
+  cleanly, but an answer does not mean that the exit code is 0. It is
+  non-zero after the answer was printed if saving the conversation failed,
+  if you pressed Ctrl-C while the answer was being written, which can cut it
+  off, or while the run was shutting down, or if a handoff (see below) was
+  left out. If saving failed, the conversation may lack the last reply or a
+  part of it, so keep the answer that was printed.
 - Each run creates a new conversation, titled by ``--conversation`` if
   given, which you can open later in the window.
 - ``--max-turns`` caps the number of agentic rounds (default 100, unless
@@ -410,6 +544,9 @@ card::
 - When its context runs deep the assistant may hand off to itself and
   continue in a fresh conversation, up to ``--max-continuations`` times
   (default 5; 0 withholds the handoff tool) within the one ``--timeout``.
+  A handoff beyond that number is left out, and so is one from a
+  conversation that could not be saved or a run that was interrupted.
+  Standard error then names the handoff and says why.
 - ``--coot`` in headless mode connects Coot's headless tools without
   launching the Coot window.
 - Headless mode needs no display, so it runs on a server.
@@ -484,6 +621,8 @@ Option                          Meaning
 ``--backend NAME``              ``claude_agent``, ``anthropic``, ``openai``, ``portkey``, or
                                 ``google``
 ``--model ID``                  model id for this session
+``--effort LEVEL``              how hard the model reasons: ``low``, ``medium``, ``high``,
+                                ``xhigh``, or ``max``
 ``--api-key KEY``               API key for this session only; not saved
 ``--base-url URL``              API endpoint override for this session
 ``--list-models``               print the models the selected backend accepts and exit
