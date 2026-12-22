@@ -115,6 +115,15 @@ prints the ids the selected backend accepts and exits (the API backends ask
 the provider, so they need a key; ``claude_agent`` prints a curated list
 that includes the aliases ``opus``, ``sonnet``, and ``haiku``).
 
+``--effort`` sets how hard the model reasons on each turn: ``low``,
+``medium``, ``high``, ``xhigh``, or ``max``. More effort takes longer and
+costs more. The default is ``high``; to change your own default, pick a
+level in the window and use **View > Save effort as default**. The
+**Effort** box in the input row changes the level for the messages that
+follow. Not every model has every level: ``google`` runs ``xhigh`` and
+``max`` as ``high``, and a provider may refuse a level that the model does
+not have.
+
 **API keys.** Phenix reads a ``PHENIX_``-prefixed variable first and falls
 back to the provider's standard variable. It never writes the standard
 variable. A ``--api-key`` on the command line wins over both and lasts only
@@ -219,11 +228,19 @@ conversation on a task and returns its final report (children cannot
 spawn children, and a child's tool calls that would need approval are
 denied); the tools that list and read past adversarial reviews; and a
 handoff tool with which a long run can continue itself in a new
-conversation.
+conversation. For the handoff tool that answer holds for one run only (see
+**Handoffs** below).
 
 **Coot.** ``--coot`` adds Coot's MCP server and Coot skills to the session,
 launches Coot from the current conda environment, and starts its
 JSON-RPC listener on port 9090. A Coot already listening on 9090 is reused.
+The listener takes connections from this machine only, but asks for no
+password: any local user can send it commands, Python included, and a
+reused Coot may be someone else's. Each launch of the window, and each
+restart of Coot by the assistant, prints a notice saying whether it
+started the listener or is reusing one; a run with ``-p`` starts no Coot
+and prints none. Do not use ``--coot`` on a machine shared with people
+you do not trust.
 Pass a path to use a different Coot environment::
 
     phenix.agent --coot
@@ -244,23 +261,36 @@ Profiles below). The shipped profiles allow every Phenix tool except
 fallback for anything else is ask.
 
 An approval card offers **Approve**, **Deny**, and **Stop** (deny and end
-the turn). When several calls arrive together, one card offers **Approve
-all**, **Deny all**, and **Stop**. Checking **Always allow this tool**
-approves the same tool for the rest of the session without further cards.
+the turn; see Stopping a reply and closing the window below). When several
+calls arrive together, one card offers **Approve all**, **Deny all**, and
+**Stop**. Checking **Always allow this tool** approves the same tool for
+the rest of the conversation without further cards. The choice is not
+saved: it ends when you move to another conversation, when a run continues
+in a new one, or when you quit, and it can end when the conversation is
+loaded again because another window has changed it. (On ``claude_agent``,
+looking at a read-only transcript and coming back does not normally end
+it.) For the handoff tool, with which a run continues in a new
+conversation, the choice holds for that run only, although the card has
+the same words: after your next message the card comes back (see
+**Handoffs** below).
 
 The ``claude_agent`` backend is the only one that also exposes the Claude
 Agent SDK's general-purpose tools (``Bash``, ``Read``, ``Write``,
-``Edit``, and so on). These always ask, regardless of the policy, so a
-broad allow written for the Phenix tools cannot silently grant shell or
-file-system access. The other four backends have only the Phenix tools,
-the skill tools, and the built-in tools.
+``Edit``, and so on). A call of one of these that ``claude`` asks
+permission for shows a card, regardless of the policy, so a broad allow
+written for the Phenix tools cannot silently grant shell or file-system
+access. ``claude`` does not ask about every call: it runs a few that only
+read by its own decision, such as a plain ``ls`` or ``grep`` in ``Bash``,
+and those show no card. The other four backends have only the Phenix
+tools, the skill tools, and the built-in tools.
 
 **Auto-approve** (``--auto-approve`` on the command line, or the toggle in
 the input row) is a separate, blanket override: it skips the card for
 every tool, including the general-purpose tools of ``claude_agent``. A
 persistent indicator shows while it is on. Use it with care. The one
 exception is a tool registered as destructive, such as force-closing
-Coot, which always asks.
+Coot, which always asks. While it is on, a long run also continues in new
+conversations without asking, up to its limit (see **Handoffs** below).
 
 Conversations and project data
 ------------------------------
@@ -278,7 +308,7 @@ Path                                                       Contents
 ``.phenix_agent/conversations/<id>/subagents/``            child conversation records
 ``.phenix_agent/conversations/<id>/job_history.json``      the Phenix jobs this conversation ran
 ``.phenix_agent/conversations/<id>/claude_session.jsonl``  the Claude Agent SDK session (``claude_agent``)
-``.phenix_agent/logs/``                                    ``--debug`` logs
+``.phenix_agent/logs/``                                    logs of recent launches, and ``--debug`` logs
 ``.phenix_agent/profiles/``                                project-level profiles
 ``.phenix_agent/skills/``                                  project-level skills
 ========================================================== ============================================
@@ -287,23 +317,353 @@ Job output is not stored here. Each job runs in its own subdirectory of
 the project directory, and ``.phenix_agent/`` is refused as a work
 directory.
 
-**Resuming.** Select a conversation in the list, or pass
-``--conversation <id>`` on the command line, to pick up where you left
-off. The API backends re-send the stored transcript. The ``claude_agent``
-backend also restores its own session file, so the model keeps its
-context; that file embeds absolute paths, so it resumes on the same
-machine only, and falls back to the text transcript otherwise. On resume
-the assistant is pointed at the conversation's job history so it builds
-on finished jobs instead of repeating them.
+**Resuming.** Double-click a conversation in the list, or select it and
+press Enter, or pass ``--conversation <id>`` on the command line, to pick
+up where you left off. The API backends re-send the stored transcript. The
+``claude_agent`` backend also restores its own session file, so the model
+keeps its context; that file embeds absolute paths, so it resumes on the
+same machine only, and falls back to the text transcript otherwise. The
+text has what was said and which tools were called, but not the results of
+the tools and no images. The assistant is also given the text if you went
+on with the conversation on another backend in the meantime. On resume the
+assistant is pointed at the conversation's job history so it builds on
+finished jobs instead of repeating them.
+
+If phenix.agent crashed or was killed in the middle of a reply, the
+conversation has the reply up to about the last step that was finished. The
+assistant knows that much too, with the results of the tools: open the
+conversation again and tell it to go on. This also holds for the first reply
+of a conversation, and so for a run with ``-p``. With ``claude_agent`` the
+assistant may even know of a step that the window does not show.
+
+With ``claude_agent``, phenix.agent tries for about a second at the end of
+a reply if ``claude_session.jsonl`` cannot be written at once, so a fault
+that passes in that time costs nothing. If the fault lasts, the first reply
+that meets it ends a second later, and each one after it a fifth of a
+second later. If the terminal has shown the message that the file cannot be
+written, the assistant may be given the conversation as text when you open
+it again, after a crash or not, and then does not know the results of the
+tools. After a crash it can also lack the last of what the window shows:
+tell it what is missing.
 
 **Several windows.** You can run phenix.agent more than once in the same
 project. A conversation that is open in another window is locked in the
-list; select it to see an **Unlock** button if that window is gone.
+list. Select it, and the **Delete** button turns into **Unlock**. Use that
+only if you know that the other session is gone, for example because
+another computer went down: a session that has ended on your own computer,
+also by a crash or in the middle of a save, leaves nothing locked there.
+Only one window writes to a conversation: ``--conversation <id>`` for one
+that is open elsewhere starts a new conversation and says so. **Unlock**
+does not end the other session. If that one is still running, it takes the
+conversation back unless you have opened it by then: a window within about
+two seconds, a run with ``-p`` when it next saves.
+
+Do not unlock the conversation of a ``-p`` run that is at work, not even
+to look at it. While it is open in your window the other session cannot
+save it. If the other session is a window, it saves what it has when you
+have closed the conversation, provided that you sent and changed nothing.
+A run with ``-p`` does not try again: if its reply is finished while you
+look, the reply is missing from the conversation, the run ends with an
+error, and a handoff (see Non-interactive mode below) that was to follow
+is not started. The reply is still printed. If you send or change
+something, the run cannot save anything more.
+
+If another window takes over the conversation you have open, for example
+after an **Unlock**, nothing can be sent from your window until the other
+session has gone to another conversation or has ended. What you typed stays
+in the input box. If the other session has not changed the conversation,
+you can then go on as before. If it has saved the conversation, a red label
+at the bottom right of your window says so, with the details in its
+tooltip, and the window stays as it is until you send something. That
+message is refused once: your window loads the conversation again, so that
+you can read what is new, and keeps the message in the input box. Send it
+again to go on. If your window has a reply that is not saved, there is a
+warning before that (see the next paragraph). If the conversation
+cannot be loaded, the tooltip of the label says why, and your next message
+tries again. With the ``claude_agent`` backend, loading the conversation
+again can also end jobs that are running in your window.
+
+A reply that is being written in your window when the other session takes
+over goes on, but cannot be saved while that session has the conversation.
+From the end of the reply the red label says that what was last said in
+your window is not saved, and its tooltip says what your next message
+does. If the other session ends without having changed the conversation,
+your window saves the reply by itself within about two seconds, and the
+label goes. If it cannot save the reply, the label stays, its tooltip says
+why, and your next message tries again. If the other session, or another
+one since then, has saved the conversation, your reply cannot be saved any
+more. It goes from your window when the conversation is loaded again or you
+go to another one, so copy it or use **Save chat** first. Your next message
+loads nothing yet: it is refused with a warning. Only one that you send
+after that, a second or more later, loads the conversation again. It is
+refused as well, so that you can read what is new. Send it once more to go
+on.
+
+A session that died on another computer, because that computer went down
+for example, never gives the conversation back. To get it back yourself,
+copy what is not saved in your window, click **New**, select the
+conversation in the list, click **Unlock**, and double-click the
+conversation to open it.
+
+**Handoffs.** A long run can fill the model's context, which is what the
+model can keep in view at a time. phenix.agent tells the assistant when the
+context is about three quarters full, if it knows how much the model can
+hold. If the assistant is working on its own, it is asked to finish the
+round of work it is in and then to hand off: to write down where things
+stand and go on from that in a new conversation. If it is working with you
+step by step, it is asked to offer you a handoff, and to write one only if
+you want it. When the context is about nine tenths full, it is asked to hand
+off at once.
+
+A run starts with a message that you send, and goes on through the new
+conversations that it continues in. Each time a run wants to continue, an
+approval card asks you. **Approve** lets it continue this once. With
+**Always allow this tool** it continues without asking again, up to the
+limit below, but only this run does: after your next message, after **New**
+or after going to another conversation, the card comes back. With
+**Auto-approve** there is no card.
+
+What you have allowed for the other tools does not go along to the new
+conversation. The first tool there that needs approval, such as the one that
+starts a job, shows its card again, and the run waits until you answer. If a
+run is to go on without you, turn on **Auto-approve**, which stays on in the
+new conversations, or start the run with ``-p`` and ``--auto-approve`` (see
+Non-interactive mode below).
+
+Your window opens the new conversation at the end of the reply and sends the
+handoff to it by itself. It does so only if the reply ended normally and is
+saved: not if you stopped it, if it failed, if it reached its limit on tool
+rounds or on the length of its output, or if the backend reports that the
+model refused to answer (a backend can also report that as a normal end).
+Nor does the run go on if the new conversation cannot be made. The status
+bar then says for a few seconds what went wrong, and the log under
+``.phenix_agent/logs/`` keeps it. The handoff is dropped: ask the assistant
+to hand off again. If the run does go on, a message that you are typing at
+that moment stays in the input box, with the images attached to it. If you
+go to another conversation yourself or click **New**, a message that you
+have not sent is dropped, and so are its images.
+
+A run in the window can continue five times, whatever you have allowed. If
+the assistant tries once more, you see no card. It is told to put the handoff
+in its last message instead, and at the end of the reply the status bar says
+for some seconds that the run reached its limit of 5 continuations and
+stopped. The log keeps that too. Your next message starts a new run, which
+can continue five times again.
+
+If the new conversation is there but nothing can be sent to it, for example
+because another window has it open, the handoff waits. The status bar says so
+for some seconds, and why. A red label at the bottom right, **A handoff
+waits (discard)**, stays for as long as the handoff waits and you have the
+new conversation open; its tooltip says when the handoff is tried again. It
+is sent when you go to another conversation and come back, or at the end of a
+reply in the new conversation, if that reply ended normally and is saved. If
+another window has added something to the new conversation in the meantime,
+coming back does not send it the first time, so that you can read what is
+new.
+
+If you do not want a handoff that waits to be sent, click **discard** in the
+label. You are asked once, and the handoff is not sent while that question is
+open. After **No** it goes on waiting, or is sent if it was due in the
+meantime. A handoff that still waits when you close the window is not sent
+any more, and a message in the terminal says so. The text of a handoff
+stays in the conversation that it came from, where the assistant called the
+handoff tool, unless you delete that conversation.
+
+If you close the window while a reply is being written, it asks "A turn is
+running. Stop and exit?" Until you answer, nothing starts by itself: the
+run does not continue in a new conversation, no handoff that waits is
+sent, and there is no second try after a login failure. After **Yes** all
+of that is dropped. After **No** the window goes on with whatever is still
+due. If no reply is being written, the window closes without asking. How
+long closing can take is under Stopping a reply and closing the window
+below.
 
 **Saving.** **Save chat** writes the conversation as a Markdown file, with
-the model's thinking summaries as quoted blocks. The **Delete** button in
-the conversation list removes a conversation and its records, including
-the reviews and child conversations under it.
+the model's thinking summaries as quoted blocks. It writes the conversation
+that was open when you clicked, also if the run goes on in a new one while
+you choose the file. The **Delete** button in the conversation list removes
+a conversation and its records, including the reviews and child
+conversations under it.
+
+**If saving fails.** phenix.agent saves the conversation while a reply is
+being written and at its end. If the reply cannot be saved, for example
+because the disk is full, the status bar says so for a few seconds, with
+the reason. A red label at the bottom right stays up after that, and its
+tooltip says what happens next. The label goes when you send the next
+message, and comes back at the end of that reply if it could not be saved
+either. So a label that is gone while a reply is being written does not
+mean that the reply before it is saved. phenix.agent tries again with your
+next message, and when you go to another conversation or close the window.
+That works if the disk has room again by then and no other window has
+saved the conversation in the meantime. If another window has, the reply
+cannot be saved any more, and your next message is refused with a warning
+(see **Several windows** above for what follows). If the only trouble was
+that the conversation's files could not be read for a moment, as can happen
+on a network disk, phenix.agent saves the reply by itself once they can be.
+If saving fails as you leave the conversation, the reply is gone: the
+status bar says so, or, if you close the window, a message in the terminal.
+So copy it or use **Save chat** to be sure of it.
+
+An image in a reply that cannot be saved is left out, with a line in its
+place that says why. An image that you attach and that cannot be saved is
+not sent: the status bar says so, and your text goes out without it.
+
+phenix.agent does not start in a project whose ``.phenix_agent/`` directory
+belongs to another user and cannot be read and written by you, since it
+could neither open nor save conversations there. It says so; use a project
+directory of your own, or name one with ``--project-dir``. If the project is
+yours and the directory was made by another account, for example in a run as
+the administrator, have it given back to you. A directory that you can read
+and write is used whoever it is shown to belong to, as on some network
+drives. This check is not made on Windows. phenix.agent also does not start
+in a project directory where it cannot write its log. If you lose the
+permission to write there while it is running, a conversation that you open
+after that is not saved, and the window does not say so. For a new
+conversation, phenix.agent restores the permission if ``.phenix_agent/``
+belongs to you, and saves it. If it cannot, that one is
+not saved either, and is missing from the list on the left. Restore the
+permission while the conversation is still open in your window, and what was
+said in the meantime is saved within a few seconds. For a conversation that
+was open already when you lost the permission, the window does say that
+saving failed. Once you can write there again, the reply is saved with your
+next message or when you leave the conversation, as above, and not by
+itself.
+
+Stopping a reply and closing the window
+---------------------------------------
+
+**Stop.** While a reply is being written, the **Send** button is a
+**Stop** button. It ends the reply, also while phenix.agent is connecting
+to the provider, waiting for an answer that does not come, waiting for a
+tool, starting a subagent, or reading the files that a review is to
+examine. What it does not reach, such as a request with the ``portkey``
+backend, is listed below. A subagent is stopped with the reply that asked
+for it. What there is of the reply is kept and saved, and you can go on
+from there with your next message.
+
+A tool that was being used may have done its work all the same. If you
+pressed **Stop** while a job was being started, the assistant may have been
+told only that the call was cancelled, and not know of the job. Ask it for
+a list of all the jobs that its Phenix tools know of
+(``phenix_list_jobs``), also of those that it does not know itself. The
+list has an id for each job, with which the assistant can follow the job or
+cancel it. Jobs that were running before go on. The exception is the
+``claude_agent`` backend: if ``claude`` does not react to the **Stop**, it
+is started anew, and that ends the local jobs that run under it.
+
+**If a reply does not stop.** As a rule a **Stop** takes effect at once or
+within a few seconds. If the reply has not ended after 5 seconds, or 16 if
+it or one of its subagents runs on ``claude_agent``, a red label at the
+bottom right says that phenix.agent is still stopping the turn, or, if the
+reply is over, that it is still saving it. Until it has ended you cannot
+send a message, go to another conversation or start a new one. Either wait,
+or close the window: that ends the reply and saves what there is of it, and
+the label says how many seconds this takes at most. A **Stop** cannot cut
+these short:
+
+- a request with the ``portkey`` backend. It ends when the next piece of
+  the answer arrives, or when the request fails by itself.
+- a ``claude`` program that does not react and cannot be replaced.
+- the software of a provider that phenix.agent uses on your computer, if
+  it hangs in something other than its connection.
+- a few of phenix.agent's own tools, such as reading a skill or an earlier
+  review, if the disk does not answer.
+- saving the conversation, or reading a file that a review is to examine,
+  on a disk or a network drive that does not answer.
+
+If the drive that holds your project does not answer at all, the window
+itself can stop responding. It looks at the files of its conversation
+every two seconds, and has to wait for the drive each time. The label then
+comes late or not at all, and the window cannot be closed before the drive
+answers. If the drive does not come back, end phenix.agent as you would end
+any program that hangs: as a rule ``kill`` or closing the terminal does it;
+Ctrl-C in the terminal does not. What had been saved by then is kept, and
+you can open the conversation again on the same computer.
+
+**If the provider cannot be reached.** With the ``anthropic`` and
+``openai`` backends, phenix.agent sends a request again if the connection
+fails, or if the provider reports that it is overloaded, that it has an
+error or that you have reached a rate limit. It does so twice at most,
+after about half a second and about one second, or after the time that the
+provider asks for, up to one minute with ``anthropic`` and two with
+``openai``. With ``google`` it does so once, after about half a second, and
+only if no connection could be made. **Stop** ends the wait, and nothing
+more is sent. With ``portkey`` a request is sent again once at most;
+``claude_agent`` leaves its requests to ``claude``. Once an answer has
+begun to arrive it is not asked for again: if it breaks off you see an
+error, what had arrived stays, and you can send another message.
+
+If a proxy between you and the provider refuses the connection, the error
+says "Network error" with the ``anthropic``, ``openai`` and ``google``
+backends. With ``google`` it also has the words of the proxy, such as "407
+Proxy Authentication Required". They are about your access to the proxy,
+and not about your API key.
+
+If you stop replies again and again while the network does not respond,
+the attempts to connect can stay behind. After eight of them, the next
+message fails at once with an error that says "No connection was
+attempted" and how many earlier attempts are still blocked. Check the
+network connection, and send the message again when they have ended, or
+start phenix.agent again. This concerns the ``anthropic``, ``openai`` and
+``google`` backends.
+
+**Closing the window.** If a reply is being written, you are asked first
+(see **Handoffs** above). After **Yes** phenix.agent stops the reply,
+saves the conversation, and closes its connections and the servers it had
+started. That is done in a moment as a rule, and takes about 10 seconds at
+most, or 22 with ``claude_agent`` or while a subagent runs on it, once the
+window has reacted. While the window waits, for the reply to end or for
+something else such as a save or a server, the status bar says so, and how
+long it takes at most. Phenix jobs that were started from this window and
+still run on this computer end when phenix.agent ends; jobs that were
+submitted to a cluster go on. A reply that has not ended in time is given
+up on, and what had arrived of it is saved. With ``claude_agent`` the
+assistant is then given the conversation as text when you open it again,
+and does not know the results of the tools. A name that you were typing in
+the list of conversations is saved too. Whatever does not end in that time,
+such as a server that does not answer, is left behind, and the program ends
+without it. The window can be gone before the program is. If that lasts,
+the terminal says "phenix.agent: waiting up to ... s for work that is still
+running." Ctrl-C in the terminal ends that wait, and the program with it: at
+once as a rule, or within about 3 seconds.
+
+**Ctrl-C in the terminal** does not close a window that is open, and
+phenix.agent itself does nothing with it. To end a reply, press **Stop**;
+to end phenix.agent, close the window. With ``claude_agent``, however, the
+``claude`` program runs in the same terminal and gets the Ctrl-C as well. A
+reply that is being written may end then. Phenix jobs that run on this
+computer may end too, also when no reply is being written. If you started
+phenix.agent with ``&``, Ctrl-C reaches neither of the two programs. What
+Ctrl-C does to a window has not been tried on Windows.
+
+If you do not want to wait until a window has closed, press Ctrl-C in the
+terminal while it is closing. The program ends within about 5 seconds then.
+The window waits one second at most for the reply to end by itself, and
+then gives up on it. With ``claude_agent`` that has a price: if you open
+the conversation again, the assistant is given it as text, and does not
+know the results of the tools. If the reply does end in that second, the
+assistant may keep what it knew, though not what a subagent had done that
+was still at work. This has not been tried with the real ``claude``
+program, which gets the Ctrl-C as well. Pressing Ctrl-C again during that
+second does nothing more. With any backend, what had arrived of the reply
+is saved after that second, in the 3 seconds or so that are left. A save
+that a slow disk has not finished in time may be lost; a message in the
+terminal says so. If the reply, a subagent or a step of the closing was
+given up on because the Ctrl-C shortened the closing, the terminal says
+that too: "chat: conversation '...' (...): a Ctrl-C has cut the close of
+its window short: what had not ended in time was given up on." A Ctrl-C
+that comes when no more than about 5 seconds are left shortens nothing, and
+is not mentioned. If you press Ctrl-C while the window asks whether to stop
+the reply, all of this holds from the moment that you answer **Yes**. After
+**No** phenix.agent forgets it.
+
+If the disk stops answering while the window is closing, a save may not be
+finished in time. What it was to save is then lost, and a message in the
+terminal says so. If the program ended in the middle of a save, that save
+may or may not be in the conversation. You can open the conversation again
+on the same computer as usual. On another computer it is locked: select it
+and click **Unlock**. If the window is part of another program, closing it
+never ends that program.
 
 Profiles
 --------
@@ -341,12 +701,34 @@ directory. The profile is ``--profile`` if given; otherwise the backend's
 canonical profile if ``--backend`` is given; otherwise ``claude_assistant``.
 ``--backend`` given together with ``--profile`` overrides that profile's
 backend field, in which case also pass ``--model`` so the model id fits the
-new provider. The model is ``--model``, then the profile's. Credentials
-and endpoints follow the tables above.
+new provider. The model is ``--model``, then the profile's. The effort level
+is ``--effort``, then the profile's, then the default you saved, then
+``high``. Credentials and endpoints follow the tables above.
 
 **Your own profile.** Put ``<name>.json`` in ``<project>/.phenix_agent/profiles/``
 and select it with ``--profile <name>``, or keep it anywhere and pass the
-path. A profile can inherit another with ``based_on``. For example, to
+path.
+
+A profile in the project directory is used without asking you by any
+session or child agent that loads it. Each launch prints a notice naming
+the files there that do one of five things: replace a built-in profile by
+having its name, name a command for an MCP server, name another
+``claude`` executable, set environment variables for ``claude``, or let
+tools run without asking. The notice reports nothing else: check the
+profiles of a project directory you did not set up yourself, notice or
+not. A file that names no MCP servers has those of the profile it is
+based on, with their rules for which tools run without asking.
+
+What the environment variables do is not checked: ``claude`` has
+variables for the API host, for plugin directories and for settings
+files, among others. An API key or address that a profile sets is used
+unless the session has one from the command line or from your own
+environment. Whatever a profile sets, phenix.agent turns off three
+features of ``claude``: the notes it keeps between sessions, the skills
+that come with it (such as ``/code-review``), and the moving of tool calls
+to the background.
+
+A profile can inherit another with ``based_on``. For example, to
 raise the number of concurrent jobs and add a second MCP server::
 
     {
@@ -400,16 +782,120 @@ card::
 - Bare ``-p`` reads the prompt from standard input.
 - Standard output carries the model's thinking summaries as they arrive
   (``claude_agent``) and, last, the final answer. Everything else, including
-  tool narration and errors, goes to standard error. The exit code is 0
-  on a clean answer and non-zero otherwise.
+  tool narration and errors, goes to standard error.
+- Output that goes to a file or a pipe is written as UTF-8, on Windows too,
+  unless you have set ``PYTHONIOENCODING``. A character that your terminal
+  or the encoding you chose does not have is written as an escape, such as
+  ``\u2265``, and the run goes on.
+- Ctrl-C, and ``--timeout`` when its time is up, stop the run as **Stop**
+  does in the window. Standard error says which of them it was, as a rule
+  at once (the next item and the one on ``--timeout`` have the exceptions).
+  What had arrived of the reply is saved, no answer is printed, and the
+  exit code is 1. (Only in the first moments, before the run has made its
+  conversation, does Ctrl-C end it with a Python error message instead, and
+  not with exit code 1.) The run ends within about 10 seconds, or 22 if the
+  reply or one of its subagents runs on ``claude_agent``; the next two
+  items, and the one on ``--timeout``, say what can keep it longer. If you
+  do not want to wait that long, press Ctrl-C again: the run gives up on
+  the reply at once, and the program ends within about 5 seconds with any
+  backend. With ``claude_agent`` that has a price: if you go on with the
+  conversation later, the assistant is given it as text, and does not know
+  the results of the tools (see **Resuming** above). The ``claude`` program
+  gets each Ctrl-C as well, so the first one may have the same price; this
+  has not been tried with the real ``claude`` program. A second Ctrl-C works
+  whenever it comes, also while the run is being set up or is closing, and
+  after ``--timeout`` one Ctrl-C is enough for it.
+- If the program that reads the output stops reading, such as ``less``
+  waiting for a key, the assistant goes on with its work, and Ctrl-C and
+  ``--timeout`` still end the run. Only if the assistant wants to ask you
+  a question does its work stand still until the reader reads on, with
+  every backend but ``claude_agent``. A run that is ended in this way does
+  not wait for the reader, and the output may lack what that has not read.
+  The program is still there until its 10 or 22 seconds are over, unless
+  you end the reader or press Ctrl-C again, and says on standard error
+  "phenix.agent: waiting up to ... s for work that is still running." Once
+  the run has given up on the reader, messages for standard error come out
+  if that has another reader or goes to the terminal, as with ``| less``.
+  The one that says what ended the run is among them, so it can come some
+  seconds late: the reply has to end first. The run has heard the Ctrl-C
+  all the same. If the reader that has stopped reads standard error as
+  well, as with ``2>&1 | less``, they still come out if it reads on before
+  the program ends, and they are also in the log under
+  ``.phenix_agent/logs/``, after the line "headless: the reader of stderr
+  has stopped reading. It may lack this:". A run that ends by itself waits
+  until everything has been read. While some of what came before the answer
+  is unread, Ctrl-C and ``--timeout`` still end the run: the answer is then
+  not printed and the exit code is 1, although the reply is finished and is
+  in the conversation. A line at the end of standard error, which is also
+  in the log, names that conversation, for example "headless: the run was
+  ended before its finished reply was printed. The whole reply is in
+  conversation ...". Once all that came before the answer has been read,
+  ``--timeout`` does not limit the time that it takes to write the answer,
+  nor, if nobody reads standard error, the last messages there. Ctrl-C ends
+  such a wait; this has not been tried on Windows. Until the answer has been
+  read the run has its conversation open, so nobody else can use it.
+- A run writes some files itself, such as the history of its jobs each
+  time one reports. If the drive that holds the project does not answer,
+  the run waits there, and neither Ctrl-C nor ``--timeout`` ends it before
+  the drive answers. If that does not come back, end the run as you would
+  end any program that hangs, as a rule with ``kill``.
+- The exit code is 0 when the run ended cleanly and non-zero otherwise,
+  and standard error says why. An answer is printed only if its turn ended
+  cleanly, but an answer does not mean that the exit code is 0. It is
+  non-zero after the answer was printed if saving the conversation failed,
+  if the output could not be written, for example because the disk is full,
+  if you pressed Ctrl-C while the answer was being written or while the run
+  was shutting down, or if a handoff (see below) was left out.
+- If saving failed, the conversation may lack the last reply or a part of
+  it, so keep the answer that was printed. If the output could not be
+  written, if its reader had stopped when the run was ended, or if Ctrl-C
+  may have cut the answer off, a line at the end of standard error says so
+  and names the conversation that has the whole text: open it with
+  ``phenix.agent --conversation <id>``. If that conversation could not be
+  saved either, the line says that a part of the text may be lost.
+- A run does not start in a project whose ``.phenix_agent/`` directory
+  belongs to another user and cannot be read and written by you: it says so
+  and ends with exit code 1. Use a project directory of your own, or name
+  one with ``--project-dir``.
+- If a run can write its log but cannot create anything in
+  ``.phenix_agent/conversations/``, for example because the permission to
+  write there was taken away, nothing is saved and the run does not say so.
+  The exit code can still be 0. Keep the answer that was printed.
 - Each run creates a new conversation, titled by ``--conversation`` if
   given, which you can open later in the window.
 - ``--max-turns`` caps the number of agentic rounds (default 100, unless
   the profile sets one) and ``--timeout`` the wall-clock time in seconds
-  (default 1800).
+  (default 1800). If the time is up while a conversation is still being set
+  up, the run's first or a new one, the run says so and ends only when that
+  is done. A request to the provider can still go out then, and is
+  cancelled at once.
 - When its context runs deep the assistant may hand off to itself and
   continue in a fresh conversation, up to ``--max-continuations`` times
-  (default 5; 0 withholds the handoff tool) within the one ``--timeout``.
+  (default 5) within the one ``--timeout``. As in the window, it continues
+  only after a turn that ended cleanly and is saved (see **Handoffs**
+  above).
+- If the assistant wants to hand off once more at that limit, it is told
+  to put the handoff in its answer instead. The run is then not finished:
+  it ends with exit code 1, also if the answer was printed, and a line on
+  standard error says that the limit was reached and names the
+  conversation. A handoff is also left out if the turn did not end cleanly,
+  if the conversation could not be saved, if the new conversation could not
+  be set up, if the time of ``--timeout`` was up before the turn was over
+  and saved and its output had been read, or if the run was interrupted.
+  Standard error then names the handoff and says why, and so does the log
+  under ``.phenix_agent/logs/``. Both also name the conversation that has
+  the text of the handoff, if the turn that asked for it ended cleanly and
+  is saved.
+- If you press Ctrl-C while a conversation is being set up, the run's first
+  or a new one, that one is removed again, unless another phenix.agent has
+  it open or has used it by then. If that fails, standard error and the log
+  say "headless: the empty conversation <id> could not be removed:
+  <reason>".
+- ``--max-continuations 0`` withholds the handoff tool. When its context runs
+  deep the assistant is then asked to put the handoff in its answer, for you
+  to continue from in a new conversation, and with ``claude_agent`` also to
+  write a copy to ``HANDOFF.md``. The exit code does not tell that work is
+  left.
 - ``--coot`` in headless mode connects Coot's headless tools without
   launching the Coot window.
 - Headless mode needs no display, so it runs on a server.
@@ -435,8 +921,24 @@ Troubleshooting
   kept: the steps that ran before the error stay in the window. A headless
   (``-p``) run stops with a login message; sign in and run it again.
 - *A rate-limit or quota banner appears.* The provider refused the
-  request. Wait, change model with ``--model``, or use a different
-  backend. The conversation is saved and can be resumed.
+  request. With ``anthropic`` and ``openai``, phenix.agent has tried again
+  by then where that could help. Wait, change model with ``--model``, or
+  use a different backend. The conversation is saved and can be resumed.
+- *A red label says "Still stopping the turn" or "Still saving the turn".*
+  What you stopped has not ended yet, for example because a program does
+  not react or a save does not come to an end. Wait, or close the window
+  (see Stopping a reply and closing the window above).
+- *The window does not respond.* The drive that holds your project may not
+  answer. See the same section for what to do.
+- *A reply or a Phenix job ended after you pressed Ctrl-C in the terminal.*
+  With ``claude_agent`` the ``claude`` program gets the Ctrl-C as well. It
+  may end then, and so may Phenix jobs that run on this computer (see
+  Stopping a reply and closing the window above). Send another message to go
+  on: if ``claude`` has ended, it is started again. To end a reply, press
+  **Stop** and not Ctrl-C.
+- *An error says "No connection was attempted".* Eight earlier attempts to
+  connect that you stopped are still blocked. Check the network connection
+  and try again, or start phenix.agent again.
 - *Something failed and you cannot tell why.* Start with ``--debug`` to
   write uncaught exceptions, runtime agent errors, and (for ``claude_agent``)
   the SDK's error stream to ``.phenix_agent/logs/debug-<timestamp>.log``.
@@ -463,10 +965,12 @@ Limitations
 - The assistant works from logs, structured results, and the measurements
   its tools return. Without Coot (``--coot``) it does not see density.
 - A job is tracked by polling on later turns: start a job, then keep the
-  conversation going or ask for its status. The window does not run
-  turns by itself while you are away, unless you ask the assistant to
-  wait for a job, in which case it blocks the chat until the job ends;
-  headless mode runs on its own.
+  conversation going or ask for its status. The window does not run turns
+  by itself while you are away, except that a run can continue in a new
+  conversation (see **Handoffs** above). If you ask the assistant to wait
+  for a job, it blocks the chat until the job ends or you press **Stop**,
+  which ends the wait and as a rule leaves the job running (see Stopping a
+  reply and closing the window above). Headless mode runs on its own.
 - The ``claude_agent`` backend streams per block, so its replies arrive in
   larger pieces than the API backends' token-by-token output.
 - Language models make mistakes. Read the evidence the assistant cites,
@@ -484,6 +988,8 @@ Option                          Meaning
 ``--backend NAME``              ``claude_agent``, ``anthropic``, ``openai``, ``portkey``, or
                                 ``google``
 ``--model ID``                  model id for this session
+``--effort LEVEL``              how hard the model reasons: ``low``, ``medium``, ``high``,
+                                ``xhigh``, or ``max``
 ``--api-key KEY``               API key for this session only; not saved
 ``--base-url URL``              API endpoint override for this session
 ``--list-models``               print the models the selected backend accepts and exit
