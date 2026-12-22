@@ -17,33 +17,161 @@ Usage
 How dock_in_map works:
 ----------------------
 
-Dock-in-map uses both SSM and  convolution-based shape searches to find a 
-part of a map that is similar to a model.  The key elements of the search are:
+Dock-in-map tries several methods in turn to find the part of a map that
+matches a model.  In a standard run (quick=True) it stops searching at
+the first method that gives a placement with a high enough map-model
+correlation (at least ssm_search_min_cc, 0.3 by default, for the first
+three methods below, and min_cc, 0.4 by default, for the others).  There
+is one exception, which applies with quick=False as well: a single MR
+solution, or a placement from emplace_local, with a very high
+log-likelihood gain (above 1000; see below) ends the search if its
+correlation is at least 0.01.  With quick=False any other placement
+from these methods does not end the search, and the later methods are
+tried too, each under its own conditions.
+The placement taken at the end is then refined
+as a rigid body.  If nothing usable is found, the searches other than
+emplace_local and MR are repeated up to
+backup_resolution_cutoff_searches (2) more times, each time at a lower
+resolution (the resolution value multiplied by backup_resolution_ratio,
+1.67) and every time with min_cc at one quarter of the value you set
+(0.1 by default).  If
+there is still no placement the run ends with "No solution found".
+The methods, in the order in which they are tried:
 
 ::
 
-  An SSM search is carried out first (protein only).  This search is 
-  identical to the ssm_match_to_map option in superpose_models. Helices
-  and strands are found in the map to create a target model, then a brute 
-  force superposition of helices and strands in the search model to those in
-  the target model is carried out. Potential superpositions are evaluated
-  by map-model correlation. 
+  Docking with emplace_local (phenix.voyager.emplace_local; search model
+  with one chain only).  This is a likelihood-based search in a sphere of
+  the map.  Spheres are centered where the map has the most features, and
+  each one is searched in a run of its own.  A placement with a high
+  enough map log-likelihood gain (emplace_local.min_llg) is taken, refined
+  as a rigid body and checked by its map-model correlation.  If it
+  passes, in a standard run (quick=True) the docking is finished and the
+  methods below are not run.
 
-  If the SSM search fails to find a satisfactory superposition,
-  an initial search at lower resolution that focuses on overall shape of the
-  molecule is carried out.  This allows a quick search but is less 
-  effective if the map contains more than one molecule. If this fails, the
-  next methods are tried.
+  Docking with MR (Phaser; search model with one chain only).  The whole
+  map is converted to structure factors and a molecular replacement
+  search is run.  This can take a long time for a large map, so its
+  processor time is limited (mr_max_cpu_minutes).
 
-  Initial search without rotation.  This allows a fast search that can place
-  a molecule that is just shifted by a translation
+  Optional SSM search (protein only; ssm_search=True, or a target model
+  is supplied).  This search is identical to the ssm_match_to_map option
+  in superpose_models. If you did not supply a target model, helices and
+  strands are found in the map to create one. Then a brute force
+  superposition of helices and strands
+  in the search model to those in the target model is carried out.
+  Potential superpositions are evaluated by map-model correlation.
+
+  Initial search at lower resolution that focuses on overall shape of the
+  molecule, first without rotation and then with rotation.  This allows a
+  quick search but is less effective if the map contains more than one
+  molecule.  It is skipped for a model that is small compared to the
+  resolution of the map.
 
   Optional initial search based on matching moments of inertia of model and map.
   This is also a fast search but requires an accurate map that looks a lot
   like the model and does not have extra density.
 
-  Full search at the full resolution of the map.  This search can be run on
+  Search without rotation (if quick=True) and then full search, at the
+  full resolution of the map.  The search without rotation is fast and
+  can place a molecule that is just shifted by a translation.  The full
+  search can be run on
   multiple processors to speed it up.
+
+Docking with emplace_local and with MR
+--------------------------------------
+
+The search with emplace_local can be much faster than the MR search in a
+large map, because each run looks only at one sphere of the map that is a
+little bigger than the model, while the MR search uses the whole map.
+The details of the search with emplace_local:
+
+- Sphere centers are chosen on a grid (emplace_local.center_spacing, 30 A
+  by default) in order of decreasing map variation.  Map within
+  emplace_local.fixed_model_mask_radius (3 A) of an atom of a fixed model
+  is not counted in this.  Up to emplace_local.max_centers (24) are tried.
+
+- Each center is tried in a separate process.  The number of these that
+  run at one time is nproc divided by emplace_local.processors_per_run
+  (1 by default), rounded down, and at least one; nproc is 4 by default.
+  You cannot set
+  how many processors one run uses: in tests a run used about one
+  processor on average and up to three for a time.  If that is too much
+  for your machine, set emplace_local.processors_per_run=2 or 3 so that
+  fewer runs are started.  You can also set the number of runs directly
+  with emplace_local.runs_at_a_time; that number is used as it is, even
+  if it is above nproc.
+
+- The runs are started in sets of that number, and the next set starts
+  when all the runs of a set have ended.  The search ends when a run has
+  finished with a placement that has a map log-likelihood gain (LLG) of
+  at least emplace_local.min_llg (60).  The other runs of its set get
+  emplace_local.max_minutes_after_placement (5) more minutes, in case one
+  of them is better, and are then stopped.  The placement with the
+  highest LLG in that set is the one used, and no more centers are tried
+  after it, whatever its map-model correlation turns out to be.
+
+- The whole search for one model is limited to emplace_local.max_minutes
+  (60) of elapsed time, counted from its start; at that time all runs
+  are stopped, including runs in their minutes after a placement.  The
+  choice of sphere centers at the start is not interrupted, so if that
+  alone takes longer than the limit the search ends when it is done.
+  Either limit can be set to None, which removes that limit only.
+
+- A placement with LLG above emplace_local.very_likely_llg (1000) is
+  trusted more, as a unique MR solution is: it is first tried without
+  rigid-body refinement and ends the search if its map-model correlation
+  is at least 0.01, instead of the usual limit, with quick=False as
+  well.  The final refinement can still give it up, and the other methods
+  are then run.  Set
+  very_likely_llg=None to treat all placements alike.
+
+- If no placement is found, docking goes on with MR and the other
+  methods.  It also goes on if the placement does not pass the check of
+  its map-model correlation.  With skip_if_low_cc=True (the default) a
+  placement that is not very likely and has a correlation below half of
+  min_cc before rigid-body refinement is then dropped.  Other
+  placements from emplace_local are normally kept and compared at the
+  end with what the later methods give.
+
+The search with emplace_local is skipped:
+
+- if the search model has more than one chain (the MR search is skipped
+  for such a model too).  Set dock_chains_individually=True to dock
+  the chains one at a time, so that emplace_local and MR can be used
+  for each of them;
+
+- if phaser_voyager is not part of your installation;
+
+- on Windows, and on any system where Python cannot stop the runs it
+  starts (neither os.waitid nor psutil is there);
+
+- for a map in a cell with an angle other than 90 degrees (by more than
+  emplace_local.max_angle_deviation, 0.001 degrees) that is not a full
+  repeating cell (does not wrap).
+
+The MR search is limited to mr_max_cpu_minutes (60) of processor time,
+summed over the processors it uses, which is not the same as elapsed
+time.  Phaser checks the limit between steps of its search, so it can run
+on for some time after the limit.  It then ends with no result and
+docking goes on with the other methods.  Set mr_max_cpu_minutes=None for
+no limit.
+
+The density searches that come after emplace_local and MR (searches of the
+map over rotations and translations of the model) have no time limit by
+default.  You can limit each rotation search with
+search.rotation_search_max_minutes, in minutes of elapsed time.  No further
+rotation is started once the limit has passed; the rotation in progress is
+completed, and the first rotation is always searched.  The search then goes
+on with the rotations searched, and the log says how many of all the
+rotations were searched, so the result depends on the speed and load of
+the machine.  Each search has its own limit, and the limit does not bound
+the time of docking as a whole.  In predict_and_build and dock_and_rebuild,
+where docking is one step of building a model, the limit is 60 minutes by
+default; set search.rotation_search_max_minutes=None there for no limit.
+
+You can turn off the search with emplace_local with
+dock_with_emplace_local=False, and the MR search with dock_with_mr=False.
 
 Uses
 ----
@@ -94,6 +222,10 @@ Running dock_in_map is easy. From the command-line you can type:
 where 1ss8_A.pdb is the model you would like to place, 
 emd_8750.map is a CCP4, mrc or other related map format, and you 
 specify the nominal resolution of the map and the number of processors to use.
+If you do not specify nproc, it is 4.  Besides the number of processors,
+nproc is an upper limit on target_boxes, the number of boxes that
+dock_in_map aims at when it splits the map for the searches, so changing
+it can change how the map is searched as well as how long the run takes.
 
 For docking density into a map:
 
@@ -113,7 +245,9 @@ if your map is inverted, you will want to invert all your maps and start
 everything from the beginning.
 
 If your map has pseudo-symmetry (like a proteasome) you might need to box
-one subunit or try ssm_search=False to use a more thorough search in docking.
+one subunit.  If you have set ssm_search=True, try ssm_search=False to use
+a more thorough search in docking (this is the default in dock_in_map; if
+you supply a target model the SSM search is turned on whatever you set).
 
 Specific limitations and problems:
 ----------------------------------

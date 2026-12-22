@@ -188,6 +188,14 @@ if necessary to allow sequential parts to be connected.  This docking is
 carried out by `phenix.dock_and_rebuild <dock_and_rebuild.html>`_ . The
 rearranged docked model is the scaffold model that will be used in the next step.
 
+To shorten very long docking searches, by default no further rotation of
+a rotation search in docking is started after 60 minutes of elapsed time
+(search.rotation_search_max_minutes).  The rotation in progress is
+completed, so this is not a limit on the time of docking or of the whole
+run.  The searches are described under
+`phenix.dock_in_map <dock_in_map.html>`_ .  Set
+search.rotation_search_max_minutes=None for no limit.
+
 Morphing of original predicted models onto the scaffold model
 -------------------------------------------------------------
 
