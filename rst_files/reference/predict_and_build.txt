@@ -172,6 +172,20 @@ to Predict and build as a "scaffold model". After molecular replacement,
 domains are rearranged if necessary to allow sequential parts to be connected,
 creating a scaffold model for use in the morphing step to follow.
 
+You can limit the processor time of molecular replacement with
+build.xray_mr_max_cpu_minutes (minutes summed over the processors used,
+which is not the same as elapsed time).  The limit is for all the Phaser
+searches of one molecular replacement together (with whole chains, with
+domains, and at each resolution tried); with further molecular replacement
+attempts (build.mr_max_r_free_to_accept) each attempt has a limit of its
+own.  Phaser checks the limit between steps of a search, so a search can
+run on for some time after it, and a search that it stops gives no
+solution.  Once the limit is used up no further search of that molecular
+replacement is started.  The time of Voyager picard, which is run before
+the Phaser searches with predict_and_build.mr_method=voyager (the default),
+is not counted and is not limited by this parameter.  By default there is
+no limit.
+
 The molecular replacement model is refined using the X-ray data, yielding 
 a 2mFo-DFc map. This map is density-modified as well, and the map that has
 the higher correlation with the refined model is used as the working map.
