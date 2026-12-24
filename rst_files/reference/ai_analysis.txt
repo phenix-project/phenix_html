@@ -41,9 +41,10 @@ step, the summary from the first step is analyzed in the context of all
 the Phenix documentation, transcripts of Phenix tutorial videos, and Phenix
 publications to provide background and to suggest next steps to take.
 
-This type of AI does not save or learn from your questions.  However the 
+This type of AI does not save or learn from your questions.  However the
 information in your log file is sent to the Phenix server, and from there,
-on to Google gemini.
+on to the provider you select, Google Gemini by default (see the section
+on privacy below).
 
 What to do with the AI analysis
 -------------------------------
@@ -78,13 +79,41 @@ If a detail is missing in the documentation, the AI analysis will not know it.
 Privacy in the AI analysis
 --------------------------
 
-If you use the AI analysis tool, your log files are sent to the Phenix server,
-and from there on to OpenAI and Gemini.  That means the data 
-could potentially
-be used by OpenAI, and Google in any way that they use other 
-AI data that is sent to them.
+If you use the AI analysis tool with the Phenix server (the default),
+the contents of your log file, the text written to the GUI and the names
+of your output files are sent to the Phenix server.  The server passes
+the text of the log file on to the provider you select with
+``provider``: Google Gemini (the default) or OpenAI.  This section
+describes these two; if you select another provider, your text goes to
+that provider and its terms apply.  Your data files
+themselves are not uploaded.  Note that log files can contain your
+sequence and other details of your project.
 
-Note that access to OpenAI and Gemini is non-commerical only.
+Phenix does not use what you send to train models.  The Phenix server
+uses paid API accounts with Google and OpenAI.  Under the published
+terms of both providers, data sent through the paid API is not used to
+train their models; they keep requests and replies for a limited time
+to monitor for abuse.  The terms of the providers apply to data sent to
+them.
+
+Data on the Phenix server are accessible to the Phenix developers.  The
+policy of the developers is to look at the data of a job only to debug
+the system.  The files of a job are deleted from the server after the
+results have been downloaded.  The log files of the server itself,
+which include the requests it received, are removed once a year.  A
+record of requests without their content (the program, the sizes of
+its inputs and the address the request came from) is kept to
+manage the load on the server; records older than about 180 days are
+removed.
+
+For confidential work, run the analysis on your own machine
+(``run_on_server=False``) and set the environment variable
+FORCE_NO_AI_SERVER to 1, so that the analysis is not sent to the Phenix
+AI server if it cannot be run locally.  With Ollama running on your machine
+(the address is taken from OLLAMA_BASE_URL, by default this machine)
+the requests to the language model stay there; with your own API key
+they go to the provider you choose.  See the
+`AI Agent documentation <ai_agent.html>`__ for how to set this up.
 
 List of all available keywords
 ------------------------------

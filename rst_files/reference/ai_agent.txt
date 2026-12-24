@@ -410,16 +410,50 @@ Limitations of the AI Agent
 Privacy
 -------
 
-If you use the AI Agent, your log files are sent to the Phenix server,
-and from there to OpenAI or Google Gemini.  That means the data could
-potentially be used by those providers in any way that they use other
-data sent to them.
+If you use the AI Agent with the Phenix server (the default), the
+contents of your log files, the names of your files, your instructions,
+and summary information about the run (such as the resolution and
+R values) are sent to the Phenix server, and from there to the provider
+you select with ``provider``: Google Gemini (the default) or OpenAI.
+This section describes these two; if you select another provider, your
+text goes to that provider and its terms apply.  Your data files
+themselves are not uploaded.  Note that log
+files can contain your sequence and other details of your project.
 
-Running locally with Ollama keeps all data on your machine.  See below
-for setup instructions.
+Phenix does not use what you send to train models.  The Phenix server
+uses paid API accounts with Google and OpenAI.  Under the published
+terms of both providers, data sent through the paid API is not used to
+train their models; they keep requests and replies for a limited time
+to monitor for abuse.  The terms of the providers apply to data sent to
+them.
 
-Note that access to OpenAI and Gemini through Phenix is non-commercial
-only.
+Data on the Phenix server are accessible to the Phenix developers.  The
+policy of the developers is to look at the data of a job only to debug
+the system.  The files of a job are deleted from the server after the
+results have been downloaded.  The log files of the server itself,
+which include the requests it received, are removed once a year.  A
+record of requests without their content (the program, the sizes of
+its inputs and the address the request came from) is kept to
+manage the load on the server; records older than about 180 days are
+removed.
+
+For confidential work, run the agent on your own machine and set the
+environment variable FORCE_NO_AI_SERVER to 1.  With that variable set,
+the agent does not submit requests to the Phenix AI server; it stops
+with a message if a step cannot be run locally.  (With
+``run_on_server=False`` alone, a step can still be sent to the Phenix
+AI server if the local AI database is missing.)  Running locally with
+Ollama keeps the requests to the language model on your machine, as
+long as Ollama itself runs there (the address is taken from the
+environment variable OLLAMA_BASE_URL, by default this machine).
+Running locally with your own API key sends them to the provider you
+choose, under your agreement with that provider.  See below for setup
+instructions.
+
+Programs that the agent starts have their own network settings.  In
+particular, structure prediction (PredictAndBuild) by default uses the
+Phenix prediction server and the mmseqs2 MSA server; see the
+`PredictModel documentation <predict_model.html>`__.
 
 
 Running with the Phenix server
