@@ -1670,9 +1670,18 @@ to find those resulting in lowest Rfree factors)::
 
 where ``optimize_xyz_weight`` will turn on the optimization of X-ray/stereochemistry
 weight and ``optimize_adp_weight`` will turn on the optimization of X-ray/ADP
-weight. Note that this could be very slow since the procedure involves a grid
-search over an array of weights-candidates. It could be a good idea to run this
-overnight for a final model tune up.
+weight. Note that optimization of X-ray/stereochemistry weight could be very
+slow since the procedure involves a grid search over an array of
+weights-candidates. It could be a good idea to run this overnight for a final
+model tune up.
+
+Optimization of X-ray/ADP weight tries a few weights only (typically three
+or four ADP refinements per macro-cycle): the search starts from the weight
+found in the previous macro-cycle and continues only while R-free keeps
+improving. By default (``optimize_adp_weight=Auto``) it is done if resolution
+is 1.2 A or better, unless the weight is set by the user (``wxu_scale``,
+``fix_wxu``). Use ``optimize_adp_weight=True`` or ``False`` to do it or not
+regardless of resolution.
 
 Refinement at high resolution (higher than approx. 1.0 Angstrom)
 ----------------------------------------------------------------
@@ -1722,11 +1731,13 @@ Guidelines for structure refinement at high resolution:
     in a structure).
 
   - the default weights for stereochemical and ADP restraints are most likely
-    too tight at this resolution, so most likely the corresponding values need
-    to be relaxed. Use ``wxc_scale`` and ``wxu_scale`` for this; higher values,
+    too tight at this resolution. The weight of ADP restraints is optimized
+    automatically at resolution of 1.2 A or better (see ``optimize_adp_weight``
+    above); setting ``wxu_scale`` switches this off and uses the value given.
+    For stereochemical restraints use ``wxc_scale``; higher values,
     like 1, 1.5, 2, ... etc should be tried.
-    phenix.refine allows automatically optimize these values (
-    ``optimize_xyz_weight=True`` and ``optimize_adp_weight=True``), however this
+    phenix.refine allows automatically optimize this value (
+    ``optimize_xyz_weight=True``), however this
     is a very slow task so it may be considered for an over night run or even
     longer. At ultra-high resolutions (approx. 0.8A or higher) a complete
     unrestrained refinement should be definitely tried out for well ordered
