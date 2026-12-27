@@ -1670,10 +1670,22 @@ to find those resulting in lowest Rfree factors)::
 
 where ``optimize_xyz_weight`` will turn on the optimization of X-ray/stereochemistry
 weight and ``optimize_adp_weight`` will turn on the optimization of X-ray/ADP
-weight. Note that optimization of X-ray/stereochemistry weight could be very
-slow since the procedure involves a grid search over an array of
-weights-candidates. It could be a good idea to run this overnight for a final
-model tune up.
+weight.
+
+By default (``optimize_xyz_weight=Auto``) the X-ray/stereochemistry weight is
+optimized if resolution is 1.2 A or better, unless the weight is set by the
+user (``wxc_scale``, ``wc`` or ``fix_wxc``). Use ``optimize_xyz_weight=True``
+or ``False`` to do it or not at any resolution. At resolution of 1.2 A or
+better the search finds the smallest weight of restraints that keeps the rmsd
+of bonds from ideal values within a limit
+(``wc_optimization.bonds_rmsd_limit``); it takes a few trial refinements,
+made in the first macro-cycle and, with ``main.nproc`` larger than one, in
+parallel. Weights of individual bond and angle restraints are then also
+scaled depending on local map quality (``main.local_restraints_scaling=Auto``;
+``False`` switches this off). At lower resolution the optimization is a grid
+search over an array of weights-candidates chosen by R-free, which can be
+very slow: it could be a good idea to run it overnight for a final model
+tune up.
 
 Optimization of X-ray/ADP weight tries a few weights only (typically three
 or four ADP refinements per macro-cycle): the search starts from the weight
@@ -1734,12 +1746,10 @@ Guidelines for structure refinement at high resolution:
     too tight at this resolution. The weight of ADP restraints is optimized
     automatically at resolution of 1.2 A or better (see ``optimize_adp_weight``
     above); setting ``wxu_scale`` switches this off and uses the value given.
-    For stereochemical restraints use ``wxc_scale``; higher values,
-    like 1, 1.5, 2, ... etc should be tried.
-    phenix.refine allows automatically optimize this value (
-    ``optimize_xyz_weight=True``), however this
-    is a very slow task so it may be considered for an over night run or even
-    longer. At ultra-high resolutions (approx. 0.8A or higher) a complete
+    The weight of stereochemical restraints is optimized automatically at
+    resolution of 1.2 A or better too (see ``optimize_xyz_weight`` above);
+    setting ``wxc_scale`` switches this off and uses the value given.
+    At ultra-high resolutions (approx. 0.8A or higher) a complete
     unrestrained refinement should be definitely tried out for well ordered
     parts of the model (single conformations, low B-factors).
 
