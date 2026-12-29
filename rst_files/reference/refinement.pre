@@ -1676,13 +1676,23 @@ By default (``optimize_xyz_weight=Auto``) the X-ray/stereochemistry weight is
 optimized if resolution is 1.2 A or better, unless the weight is set by the
 user (``wxc_scale``, ``wc`` or ``fix_wxc``). Use ``optimize_xyz_weight=True``
 or ``False`` to do it or not at any resolution. At resolution of 1.2 A or
-better the search finds the smallest weight of restraints that keeps the rmsd
-of bonds from ideal values within a limit
-(``wc_optimization.bonds_rmsd_limit``); it takes a few trial refinements,
-made in the first macro-cycle and, with ``main.nproc`` larger than one, in
-parallel. Weights of individual bond and angle restraints are then also
-scaled depending on local map quality (``main.local_restraints_scaling=Auto``;
-``False`` switches this off). At lower resolution the optimization is a grid
+better the search finds the weight of restraints that gives the lowest R-free
+while the rmsd of bonds from ideal values stays within a limit
+(``wc_optimization.bonds_rmsd_limit``, 0.03 A by default). It tries the
+starting weight and weights 4, 16, ... times smaller, and stops when R-free
+does not get lower anymore; this takes a few trial refinements, made in the
+first macro-cycle that does not use the least-squares target (the second one
+at the latest) and, with ``main.nproc`` larger than one, in parallel (the
+result does not depend on ``main.nproc``). If no smaller weight is better the
+starting one is kept. Whatever the weight found, nonbonded restraints and
+restraints that involve H keep their full weight, so the model does not get
+clashes because of it. Bond and angle restraints between non-H atoms that
+deviate from ideal values by more than 0.03 A or 3 degrees get their full
+weight back too, and twice more each time they are found to deviate again
+(``main.local_restraints_scaling=Auto``; ``False`` switches this off). With
+NCS constraints on coordinates this search is not available, and the weight
+is optimized only if asked for (``optimize_xyz_weight=True``). At
+lower resolution the optimization is a grid
 search over an array of weights-candidates chosen by R-free, which can be
 very slow: it could be a good idea to run it overnight for a final model
 tune up.
@@ -1692,8 +1702,10 @@ or four ADP refinements per macro-cycle): the search starts from the weight
 found in the previous macro-cycle and continues only while R-free keeps
 improving. By default (``optimize_adp_weight=Auto``) it is done if resolution
 is 1.2 A or better, unless the weight is set by the user (``wxu_scale``,
-``fix_wxu``). Use ``optimize_adp_weight=True`` or ``False`` to do it or not
-regardless of resolution.
+``fix_wxu``), and it is not repeated in the following macro-cycles once a
+search returns the weight it started from (one ADP refinement per macro-cycle
+then). Use ``optimize_adp_weight=True`` to do it in every macro-cycle
+regardless of resolution, or ``False`` not to do it.
 
 Refinement at high resolution (higher than approx. 1.0 Angstrom)
 ----------------------------------------------------------------
