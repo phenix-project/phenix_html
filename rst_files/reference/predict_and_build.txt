@@ -81,6 +81,15 @@ with one or more of the chains in your sequence file based on sequence
 identity (normally every model should match a chain in the sequence file
 exactly).
 
+For a crystal structure, list every copy of every chain that is in the
+asymmetric unit.  Before molecular replacement, Predict and build compares
+the chains listed with the volume of the cell, using the Matthews
+probabilities that `phenix.xtriage <xtriage.html>`_ shows.  If it is unlikely
+that the asymmetric unit holds the listed chains just once, a warning says
+that there may be more copies.  Nothing else in the run is changed.  The
+limit is predict_and_build.warn_if_listed_copies_probability_below (default
+0.1).  The absence of a warning does not mean that every copy is listed.
+
 Input data (cryo-EM)
 --------------------
 
@@ -158,11 +167,23 @@ where the slope is 1 and intercept is 0.25 A.
 Structure determination by molecular replacement (X-ray data)
 -------------------------------------------------------------
 
-Predict and build uses `phenix.phaser <phaser.html>`_ with all default
-parameters to solve a structure by molecular replacement, except that
-the value of VRMS (estimated RMSD between model and true structure)
-is estimated from the pLDDT values as described above. You can also
-set the value of VRMS directly with the keyword vrms_value.
+By default (predict_and_build.mr_method=voyager) Predict and build first
+runs phenix.voyager.picard (Voyager molecular replacement) with the trimmed
+predicted models and the number of copies of each.  Its solution is used if
+every copy was placed and its z-score (overall TFZ) is at least
+predict_and_build.voyager.min_zscore (default 8).  If the result is not
+taken as solved, picard may be run once more with its own default search
+(predict_and_build.voyager.full_search_if_not_solved).  If there is still
+no solved result, `phenix.phaser <phaser.html>`_ is run with all default
+parameters, except that the value of VRMS (estimated RMSD between model and
+true structure) is estimated from the pLDDT values as described above.  A
+solution from Phaser is used if it finds one, and otherwise a partial or
+low-scoring solution from picard if there is one.  You can also set the
+value of VRMS directly with the keyword vrms_value, for picard and for
+Phaser.  If R-free after the first refinement of a solved result is above
+predict_and_build.voyager.domains_if_r_free_above (default 0.45), molecular
+replacement is tried again with the chains split into domains.  With
+predict_and_build.mr_method=phaser only Phaser is run.
 If your structure
 cannot be solved automatically in this way, then you will want to take your
 trimmed predicted models, solve your structure separately by molecular 
@@ -185,6 +206,17 @@ replacement is started.  The time of Voyager picard, which is run before
 the Phaser searches with predict_and_build.mr_method=voyager (the default),
 is not counted and is not limited by this parameter.  By default there is
 no limit.
+
+Voyager picard has time limits of its own, in minutes of elapsed time.
+predict_and_build.voyager.max_elapsed_minutes (default: no limit) is for
+each run of picard.  predict_and_build.voyager.limit_second_run_minutes
+(default 240) is for the second run only, the one with picard's own default
+search.  If both are set, the shorter one applies to the second run.  A
+second run that is stopped at limit_second_run_minutes leaves the result of
+the first run, and Phaser is then tried as for any result that is not
+solved.  One molecular replacement can run picard up to four times (whole
+chains, then domains, each with a second run), and each further molecular
+replacement attempt can run it again.
 
 The molecular replacement model is refined using the X-ray data, yielding 
 a 2mFo-DFc map. This map is density-modified as well, and the map that has
