@@ -173,8 +173,20 @@ predicted models and the number of copies of each.  Its solution is used if
 every copy was placed and its z-score (overall TFZ) is at least
 predict_and_build.voyager.min_zscore (default 8).  If the result is not
 taken as solved, picard may be run once more with its own default search
-(predict_and_build.voyager.full_search_if_not_solved).  If there is still
-no solved result, `phenix.phaser <phaser.html>`_ is run with all default
+(predict_and_build.voyager.full_search_if_not_solved).  If a trimmed
+model to be placed has more than one domain (see Model trimming above; with
+more than one predicted model only if
+build.allow_split_more_than_one_chain_for_mr is set), picard is then run in
+the same way with the domains, before Phaser is run at all
+(predict_and_build.voyager.split_ahead_of_phaser, default True).  A solved
+picard result with the domains is used, and Phaser is not run.  If there is
+still no solved result, `phenix.phaser <phaser.html>`_ is run, with whole
+chains and then, if that result is not good enough, with the domains (picard
+is not run again for them).  With split_ahead_of_phaser=False, and whenever
+build.mr_max_r_free_to_accept or build.xray_mr_max_cpu_minutes is set, the
+order is instead picard and then Phaser with whole chains, followed, unless
+that result is good enough, by picard and then Phaser with the domains.
+Phaser is run with all default
 parameters, except that the value of VRMS (estimated RMSD between model and
 true structure) is estimated from the pLDDT values as described above.  A
 solution from Phaser is used if it finds one, and otherwise a partial or
@@ -182,7 +194,17 @@ low-scoring solution from picard if there is one.  You can also set the
 value of VRMS directly with the keyword vrms_value, for picard and for
 Phaser.  If R-free after the first refinement of a solved result is above
 predict_and_build.voyager.domains_if_r_free_above (default 0.45), molecular
-replacement is tried again with the chains split into domains.  With
+replacement is tried again with the chains split into domains, once for
+each division into domains of build.mr_domain_divisions that gives domains
+not already searched in that molecular replacement (a picard search with
+domains that gave no solved result is not counted), until the result
+chosen has R-free at or below domains_if_r_free_above or
+build.mr_max_attempts attempts are made in all; a further attempt replaces
+the first result only if its R-free after the first refinement is lower by
+at least build.mr_min_r_free_gain (default 0.03).  If the solved result was itself found with the default domains,
+which the default order makes more likely, and no other division is listed
+(by default none is), no further attempt is made.  This is not done when
+build.mr_max_r_free_to_accept or build.xray_mr_max_cpu_minutes is set.  With
 predict_and_build.mr_method=phaser only Phaser is run.
 If your structure
 cannot be solved automatically in this way, then you will want to take your
@@ -213,10 +235,11 @@ each run of picard.  predict_and_build.voyager.limit_second_run_minutes
 (default 240) is for the second run only, the one with picard's own default
 search.  If both are set, the shorter one applies to the second run.  A
 second run that is stopped at limit_second_run_minutes leaves the result of
-the first run, and Phaser is then tried as for any result that is not
-solved.  One molecular replacement can run picard up to four times (whole
-chains, then domains, each with a second run), and each further molecular
-replacement attempt can run it again.
+the first run, and the next search (picard with the domains, or Phaser) is
+then made as for any result that is not solved.  One molecular replacement
+can run picard up to four times (whole chains, then domains, each with a
+second run), and each further molecular replacement attempt can run it
+again.
 
 The molecular replacement model is refined using the X-ray data, yielding 
 a 2mFo-DFc map. This map is density-modified as well, and the map that has
