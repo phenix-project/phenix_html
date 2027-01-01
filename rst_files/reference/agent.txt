@@ -327,7 +327,11 @@ text has what was said and which tools were called, but not the results of
 the tools and no images. The assistant is also given the text if you went
 on with the conversation on another backend in the meantime. On resume the
 assistant is pointed at the conversation's job history so it builds on
-finished jobs instead of repeating them.
+finished jobs instead of repeating them. If ``job_history.json`` cannot be
+read just then, the status bar says so for a few seconds, and the
+assistant's list has only the jobs that are recorded from then on. The file
+is left as it is, and is read again the next time that you open the
+conversation.
 
 If phenix.agent crashed or was killed in the middle of a reply, the
 conversation has the reply up to about the last step that was finished. The
@@ -358,15 +362,36 @@ does not end the other session. If that one is still running, it takes the
 conversation back unless you have opened it by then: a window within about
 two seconds, a run with ``-p`` when it next saves.
 
+A conversation is free for other windows when the window that has it goes
+to another conversation or is closed. With ``claude_agent`` it can stay
+locked for a few seconds after the window has gone to another one: the
+``claude`` program of the conversation has to end first, and what that still
+has for the conversation is saved.
+
+The list also has a read-only transcript of each finished review or other
+child conversation. With ``claude_agent``, a window that shows one of these
+keeps the conversation that you came from, since its ``claude`` program goes
+on, with the jobs that run under it. So that conversation stays locked in
+other windows until you go to another conversation that is not such a
+transcript, which ends the local jobs that run under ``claude``, or close
+the window. With the other backends it is free as soon as the transcript is
+on the screen.
+
 Do not unlock the conversation of a ``-p`` run that is at work, not even
 to look at it. While it is open in your window the other session cannot
-save it. If the other session is a window, it saves what it has when you
-have closed the conversation, provided that you sent and changed nothing.
-A run with ``-p`` does not try again: if its reply is finished while you
-look, the reply is missing from the conversation, the run ends with an
-error, and a handoff (see Non-interactive mode below) that was to follow
-is not started. The reply is still printed. If you send or change
-something, the run cannot save anything more.
+save its reply or the history of its jobs. If the other session is a
+window, it saves what it has when you have closed the conversation, provided
+that you sent and changed nothing. A run with ``-p`` does not try again: if
+its reply is finished while you look, the reply is missing from the
+conversation, the run ends with an error, and a handoff (see Non-interactive
+mode below) that was to follow is not started. The reply is still printed.
+If you send or change something, the run can save neither any more.
+
+What you see is the conversation as the other session last saved it, so the
+end of a reply that is still being written is missing. Jobs that the other
+session has started go on there, but the assistant in your window cannot
+follow them, and with ``claude_agent`` it takes them for lost once you send
+something.
 
 If another window takes over the conversation you have open, for example
 after an **Unlock**, nothing can be sent from your window until the other
@@ -481,9 +506,19 @@ below.
 **Saving.** **Save chat** writes the conversation as a Markdown file, with
 the model's thinking summaries as quoted blocks. It writes the conversation
 that was open when you clicked, also if the run goes on in a new one while
-you choose the file. The **Delete** button in the conversation list removes
-a conversation and its records, including the reviews and child
-conversations under it.
+you choose the file.
+
+The **Delete** button in the conversation list removes a conversation and
+its records, including the reviews and child conversations under it. A
+conversation that is open is not deleted, and the status bar says why. If it
+is the one in your window, go to another conversation first. With
+``claude_agent`` you also have to do that if you have come from it to a
+read-only transcript, and when you have just left it you may have to wait a
+few seconds and try again. One that is open in another window has **Unlock**
+in place of **Delete**. Once you have unlocked it, it can be deleted even if
+the other session is still running, so be sure that it is not. Nor is a
+conversation protected if the window that has it open has said that it could
+not write its lock: other windows do not see then that it is open.
 
 **If saving fails.** phenix.agent saves the conversation while a reply is
 being written and at its end. If the reply cannot be saved, for example
@@ -610,9 +645,10 @@ start phenix.agent again. This concerns the ``anthropic``, ``openai`` and
 **Closing the window.** If a reply is being written, you are asked first
 (see **Handoffs** above). After **Yes** phenix.agent stops the reply,
 saves the conversation, and closes its connections and the servers it had
-started. That is done in a moment as a rule, and takes about 10 seconds at
-most, or 22 with ``claude_agent`` or while a subagent runs on it, once the
-window has reacted. While the window waits, for the reply to end or for
+started. Then the conversation is free for other windows. All of this is
+done in a moment as a rule, and takes about 10 seconds at most, or 22 with
+``claude_agent`` or while a subagent runs on it, once the window has
+reacted. While the window waits, for the reply to end or for
 something else such as a save or a server, the status bar says so, and how
 long it takes at most. Phenix jobs that were started from this window and
 still run on this computer end when phenix.agent ends; jobs that were
@@ -635,6 +671,12 @@ reply that is being written may end then. Phenix jobs that run on this
 computer may end too, also when no reply is being written. If you started
 phenix.agent with ``&``, Ctrl-C reaches neither of the two programs. What
 Ctrl-C does to a window has not been tried on Windows.
+
+While phenix.agent is starting and has no window yet, Ctrl-C ends it, with a
+Python error message. The conversation that it was about to open, or has
+just made, is then free again. Only if the Ctrl-C comes in the very moment in
+which phenix.agent locks it, or just as the window appears, can it stay
+locked on other computers.
 
 If you do not want to wait until a window has closed, press Ctrl-C in the
 terminal while it is closing. The program ends within about 5 seconds then.
@@ -888,9 +930,9 @@ card::
   is saved.
 - If you press Ctrl-C while a conversation is being set up, the run's first
   or a new one, that one is removed again, unless another phenix.agent has
-  it open or has used it by then. If that fails, standard error and the log
-  say "headless: the empty conversation <id> could not be removed:
-  <reason>".
+  it open, or has saved a message or a new name in it before the run checks.
+  If that fails, standard error and the log say "headless: the empty
+  conversation <id> could not be removed: <reason>".
 - ``--max-continuations 0`` withholds the handoff tool. When its context runs
   deep the assistant is then asked to put the handoff in its answer, for you
   to continue from in a new conversation, and with ``claude_agent`` also to
